@@ -1,5 +1,7 @@
-import express, { Request, Response } from 'express';
-import { ChildProcess, execSync, spawn } from 'node:child_process';
+import express from 'express';
+import type { Request, Response } from 'express';
+import { execSync, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import dotenv from 'dotenv';
