@@ -1,0 +1,233 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Account Validation Blueprint (Backward-Compatible Dual Auth)
+    function isValidAccount(data) {
+      return data.keys().hasAll([
+        'ownerId', 'username', 'fullName', 'avatarUrl', 'followers',
+        'following', 'postsCount', 'status', 'proxyUrl', 'deviceModel',
+        'encryptedSession', 'sessionValidUntil', 'concurrencyLimit',
+        'rateLimitRemaining', 'challengeType', 'lastSyncAt',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'username', 'fullName', 'avatarUrl', 'followers',
+        'following', 'postsCount', 'status', 'proxyUrl', 'deviceModel',
+        'encryptedSession', 'sessionValidUntil', 'concurrencyLimit',
+        'rateLimitRemaining', 'challengeType', 'lastSyncAt',
+        'authProvider', 'igUserId', 'accountType', 'grantedScopes',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      data.ownerId == request.auth.uid &&
+      data.username is string && data.username.size() >= 1 && data.username.size() <= 64 &&
+      data.username.matches('^[a-zA-Z0-9._]+$') &&
+      data.fullName is string && data.fullName.size() <= 120 &&
+      data.avatarUrl is string && data.avatarUrl.size() <= 2000 &&
+      data.followers is number && data.followers >= 0 &&
+      data.following is number && data.following >= 0 &&
+      data.postsCount is number && data.postsCount >= 0 &&
+      data.status is string && data.status.size() <= 32 &&
+      (
+        data.status == 'authorized' ||
+        data.status == 'two_factor_required' ||
+        data.status == 'challenge_required' ||
+        data.status == 'session_expired' ||
+        data.status == 'rate_limited'
+      ) &&
+      (!('authProvider' in data) || (
+        data.authProvider is string && data.authProvider.size() <= 32 &&
+        (data.authProvider == 'official_meta' || data.authProvider == 'aiograpi')
+      )) &&
+      (!('igUserId' in data) || (data.igUserId is string && data.igUserId.size() <= 64)) &&
+      (!('accountType' in data) || (data.accountType is string && data.accountType.size() <= 32)) &&
+      (!('grantedScopes' in data) || (data.grantedScopes is string && data.grantedScopes.size() <= 512)) &&
+      data.proxyUrl is string && data.proxyUrl.size() <= 256 &&
+      data.deviceModel is string && data.deviceModel.size() <= 120 &&
+      data.encryptedSession is string && data.encryptedSession.size() <= 8192 &&
+      data.sessionValidUntil is string && data.sessionValidUntil.size() <= 64 &&
+      data.concurrencyLimit is number && data.concurrencyLimit >= 1 && data.concurrencyLimit <= 10 &&
+      data.rateLimitRemaining is number && data.rateLimitRemaining >= 0 && data.rateLimitRemaining <= 5000 &&
+      data.challengeType is string && data.challengeType.size() <= 64 &&
+      data.lastSyncAt is string && data.lastSyncAt.size() <= 64 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // TaskItem Validation Blueprint
+    function isValidTask(data) {
+      return data.keys().hasAll([
+        'ownerId', 'accountId', 'accountUsername', 'operationType',
+        'targetHandle', 'status', 'progress', 'retryCount',
+        'maxRetries', 'errorMessage', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'accountId', 'accountUsername', 'operationType',
+        'targetHandle', 'status', 'progress', 'retryCount',
+        'maxRetries', 'errorMessage', 'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      data.ownerId == request.auth.uid &&
+      isValidId(data.accountId) &&
+      data.accountUsername is string && data.accountUsername.size() >= 1 && data.accountUsername.size() <= 64 &&
+      data.operationType is string && data.operationType.size() <= 32 &&
+      (
+        data.operationType == 'validate_session' ||
+        data.operationType == 'sync_profile' ||
+        data.operationType == 'update_bio' ||
+        data.operationType == 'publish_media' ||
+        data.operationType == 'fetch_insights' ||
+        data.operationType == 'warm_session' ||
+        data.operationType == 'follow_target' ||
+        data.operationType == 'refresh_token' ||
+        data.operationType == 'reply_comment' ||
+        data.operationType == 'send_dm'
+      ) &&
+      data.targetHandle is string && data.targetHandle.size() <= 256 &&
+      data.status is string && data.status.size() <= 32 &&
+      (
+        data.status == 'queued' ||
+        data.status == 'running' ||
+        data.status == 'rate_limited_backoff' ||
+        data.status == 'completed' ||
+        data.status == 'failed'
+      ) &&
+      data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+      data.retryCount is number && data.retryCount >= 0 && data.retryCount <= 10 &&
+      data.maxRetries is number && data.maxRetries >= 0 && data.maxRetries <= 10 &&
+      data.errorMessage is string && data.errorMessage.size() <= 512 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // ActivityLog Validation Blueprint
+    function isValidLog(data) {
+      return data.keys().hasAll([
+        'ownerId', 'accountId', 'accountUsername', 'category',
+        'severity', 'message', 'metadata', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'accountId', 'accountUsername', 'category',
+        'severity', 'message', 'metadata', 'createdAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      data.ownerId == request.auth.uid &&
+      isValidId(data.accountId) &&
+      data.accountUsername is string && data.accountUsername.size() >= 1 && data.accountUsername.size() <= 64 &&
+      data.category is string && data.category.size() <= 32 &&
+      (
+        data.category == 'auth' ||
+        data.category == 'session_vault' ||
+        data.category == 'task_queue' ||
+        data.category == 'challenge' ||
+        data.category == 'rate_limit' ||
+        data.category == 'meta_oauth' ||
+        data.category == 'webhook'
+      ) &&
+      data.severity is string && data.severity.size() <= 16 &&
+      (
+        data.severity == 'info' ||
+        data.severity == 'success' ||
+        data.severity == 'warning' ||
+        data.severity == 'error'
+      ) &&
+      data.message is string && data.message.size() >= 1 && data.message.size() <= 512 &&
+      data.metadata is string && data.metadata.size() <= 512 &&
+      data.createdAt is timestamp;
+    }
+
+    // Collection: /accounts/{accountId}
+    match /accounts/{accountId} {
+      allow get: if isSignedIn() && isValidId(accountId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(accountId) && isValidAccount(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(accountId) && isValidAccount(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Session / OAuth Token Refresh / Challenge Resolution
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'encryptedSession', 'sessionValidUntil', 'challengeType',
+            'rateLimitRemaining', 'lastSyncAt', 'grantedScopes', 'updatedAt'
+          ]) ||
+          // Action 2: Profile Metrics & Sync Update
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'avatarUrl', 'followers', 'following', 'postsCount',
+            'status', 'encryptedSession', 'rateLimitRemaining', 'lastSyncAt', 'updatedAt'
+          ]) ||
+          // Action 3: Client Config (Proxy, Device, Concurrency)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'proxyUrl', 'deviceModel', 'concurrencyLimit', 'updatedAt'
+          ]) ||
+          // Action 4: Full Re-Import / Session or OAuth Reconnection
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'avatarUrl', 'followers', 'following', 'postsCount',
+            'status', 'proxyUrl', 'deviceModel', 'encryptedSession',
+            'sessionValidUntil', 'concurrencyLimit', 'rateLimitRemaining',
+            'challengeType', 'lastSyncAt', 'authProvider', 'igUserId',
+            'accountType', 'grantedScopes', 'updatedAt'
+          ])
+        );
+      allow delete: if isSignedIn() && isValidId(accountId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: /tasks/{taskId}
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/accounts/$(incoming().accountId)) &&
+        get(/databases/$(database)/documents/accounts/$(incoming().accountId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().accountId == existing().accountId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status != 'completed' &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'progress', 'retryCount', 'errorMessage', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(taskId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: /logs/{logId}
+    match /logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(logId) && isValidLog(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,735 @@
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:35784 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:55214 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:25246 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:28964 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:42386 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:33135 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:43703 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:39213 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:64645 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:27881 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:47978 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:49720 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:50646 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:25158 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:63388 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:55162 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:56648 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:37726 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:31845 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:46352 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:61682 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:30550 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:23569 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:41232 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:37889 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:49616 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:49762 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:18597 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:62747 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:21587 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:17681 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:28327 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:22995 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:30132 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:51352 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:36027 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] INFO:     127.0.0.1:60189 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:46027 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:31268 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:48107 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:18255 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:34886 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:19575 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:62861 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:44361 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:42882 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:18304 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:17549 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error
+  [aiograpi-fastapi] ERROR:    Exception in ASGI application
+  Traceback (most recent call last):
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/protocols/http/h11_impl.py", line 407, in run_asgi
+      result = await app(  # type: ignore[func-returns-value]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/uvicorn/middleware/proxy_headers.py", line 63, in __call__
+      return await self.app(scope, receive, send)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/applications.py", line 1229, in __call__
+      await self._native_telemetry(
+    File "/usr/local/lib/python3.11/dist-packages/fastapi/telemetry/_asgi.py", line 332, in __call__
+      logger=_logs.get_logger(
+             ^^^^^^^^^^^^^^^^^
+  TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+  [aiograpi-fastapi] INFO:     127.0.0.1:24908 - "GET /api/aiograpi/health HTTP/1.1" 500 Internal Server Error 

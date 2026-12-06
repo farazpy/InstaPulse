@@ -1,0 +1,303 @@
+{
+  "entities": {
+    "Account": {
+      "title": "Account",
+      "description": "An Instagram account managed in the centralized fleet via either Official Meta Graph API OAuth 2.0 or isolated Private API (aiograpi), with AES-256-GCM encrypted token/session payload.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this account record.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Instagram handle without leading @.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9._]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Display name on the Instagram profile.",
+          "maxLength": 120
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Profile picture URL or data URI.",
+          "maxLength": 2000
+        },
+        "followers": {
+          "type": "number",
+          "description": "Current follower count."
+        },
+        "following": {
+          "type": "number",
+          "description": "Current following count."
+        },
+        "postsCount": {
+          "type": "number",
+          "description": "Total media posts count."
+        },
+        "status": {
+          "type": "string",
+          "description": "Current authentication and session/token lifecycle status.",
+          "enum": ["authorized", "two_factor_required", "challenge_required", "session_expired", "rate_limited"]
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Authentication provider: official_meta (Official Meta Graph API OAuth) or aiograpi (Private API).",
+          "enum": ["official_meta", "aiograpi"]
+        },
+        "igUserId": {
+          "type": "string",
+          "description": "Official Meta Instagram User ID or ds_user_id.",
+          "maxLength": 64
+        },
+        "accountType": {
+          "type": "string",
+          "description": "Instagram account type (BUSINESS, MEDIA_CREATOR, PERSONAL).",
+          "maxLength": 32
+        },
+        "grantedScopes": {
+          "type": "string",
+          "description": "Comma-separated list of granted Official Meta Instagram OAuth permissions.",
+          "maxLength": 512
+        },
+        "proxyUrl": {
+          "type": "string",
+          "description": "Dedicated HTTP/SOCKS5 proxy assigned to the isolated aiograpi client.",
+          "maxLength": 256
+        },
+        "deviceModel": {
+          "type": "string",
+          "description": "Android device fingerprint (aiograpi) or Official Meta Graph API version label.",
+          "maxLength": 120
+        },
+        "encryptedSession": {
+          "type": "string",
+          "description": "AES-256-GCM encrypted Official Meta OAuth token payload or aiograpi session settings JSON.",
+          "maxLength": 8192
+        },
+        "sessionValidUntil": {
+          "type": "string",
+          "description": "ISO timestamp when OAuth long-lived token or session cookie expires.",
+          "maxLength": 64
+        },
+        "concurrencyLimit": {
+          "type": "number",
+          "description": "Maximum concurrent async tasks permitted for this account (1-10)."
+        },
+        "rateLimitRemaining": {
+          "type": "number",
+          "description": "Remaining hourly API calls budget before rate-limit guard pauses queue."
+        },
+        "challengeType": {
+          "type": "string",
+          "description": "Active challenge or 2FA verification mode (none, totp, sms, email_checkpoint).",
+          "maxLength": 64
+        },
+        "lastSyncAt": {
+          "type": "string",
+          "description": "ISO string of last profile or session check.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "username",
+        "fullName",
+        "avatarUrl",
+        "followers",
+        "following",
+        "postsCount",
+        "status",
+        "proxyUrl",
+        "deviceModel",
+        "encryptedSession",
+        "sessionValidUntil",
+        "concurrencyLimit",
+        "rateLimitRemaining",
+        "challengeType",
+        "lastSyncAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "An asynchronous account operation scheduled in an account-specific task queue with concurrency and rate-limit enforcement.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Target Account document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUsername": {
+          "type": "string",
+          "description": "Target Instagram username for display.",
+          "maxLength": 64
+        },
+        "operationType": {
+          "type": "string",
+          "description": "Official Meta Graph API or aiograpi asynchronous method executed.",
+          "enum": [
+            "validate_session",
+            "sync_profile",
+            "update_bio",
+            "publish_media",
+            "fetch_insights",
+            "warm_session",
+            "follow_target",
+            "refresh_token",
+            "reply_comment",
+            "send_dm"
+          ]
+        },
+        "targetHandle": {
+          "type": "string",
+          "description": "Target parameter, payload summary, or handle.",
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string",
+          "description": "Queue execution state.",
+          "enum": ["queued", "running", "rate_limited_backoff", "completed", "failed"]
+        },
+        "progress": {
+          "type": "number",
+          "description": "Task execution completion percentage (0-100)."
+        },
+        "retryCount": {
+          "type": "number",
+          "description": "Number of automatic rate-limit or network retries performed."
+        },
+        "maxRetries": {
+          "type": "number",
+          "description": "Configured maximum retries before marking failed."
+        },
+        "errorMessage": {
+          "type": "string",
+          "description": "Last error or rate-limit backoff reason.",
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "accountId",
+        "accountUsername",
+        "operationType",
+        "targetHandle",
+        "status",
+        "progress",
+        "retryCount",
+        "maxRetries",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Detailed immutable audit log of Official Meta OAuth, Webhook events, aiograpi client lifecycle events, session encryption, 2FA/challenge resolutions, and rate-limit tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Associated account ID or system.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUsername": {
+          "type": "string",
+          "description": "Associated Instagram username.",
+          "maxLength": 64
+        },
+        "category": {
+          "type": "string",
+          "description": "Subsystem emitting the event.",
+          "enum": ["auth", "session_vault", "task_queue", "challenge", "rate_limit", "meta_oauth", "webhook"]
+        },
+        "severity": {
+          "type": "string",
+          "description": "Event severity.",
+          "enum": ["info", "success", "warning", "error"]
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable audit description.",
+          "maxLength": 512
+        },
+        "metadata": {
+          "type": "string",
+          "description": "Technical context (HTTP status, latency, cipher tag, endpoint).",
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "accountId",
+        "accountUsername",
+        "category",
+        "severity",
+        "message",
+        "metadata",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Account" },
+      "description": "Managed Instagram accounts with encrypted Official Meta OAuth token or aiograpi session payloads."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "Asynchronous account operations queued per account."
+    },
+    "/logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit trail and real-time activity logs for account operations."
+    }
+  }
+}
