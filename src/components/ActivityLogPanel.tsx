@@ -51,12 +51,10 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
             {(
               [
                 ['all', 'All Events'],
-                ['auth', 'Auth'],
                 ['meta_oauth', 'Meta OAuth & Graph'],
                 ['webhook', 'Webhooks & Automation'],
-                ['session_vault', 'Session Vault'],
+                ['session_vault', 'Token Vault'],
                 ['task_queue', 'Task Queue'],
-                ['challenge', '2FA & Challenges'],
                 ['rate_limit', 'Rate Limits'],
               ] as const
             ).map(([cat, label]) => (

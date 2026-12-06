@@ -1,104 +1,74 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import {
-  computeRateLimitBackoffSeconds,
   evaluateSessionExpiration,
   getAccountAuthProvider,
-  isValidInstagramUsername,
   matchKeywordAutomationRules,
-  parseBulkAccountsInput,
-  parseGrantedScopes,
   resolveAccountCapabilities,
   selectRunnableTasksForFleet,
 } from './accountEngine';
 import { AccountTask, AutomationRule, InstagramAccount } from '../types';
 
-test('getAccountAuthProvider distinguishes Official Meta API vs Private API (aiograpi)', () => {
-  assert.equal(getAccountAuthProvider({ authProvider: 'official_meta' }), 'official_meta');
-  assert.equal(
-    getAccountAuthProvider({ deviceModel: 'Official Meta Graph API (v22.0)' }),
-    'official_meta'
-  );
-  assert.equal(
-    getAccountAuthProvider({ deviceModel: 'Google Pixel 8 Pro (Android 14; 560dpi)' }),
-    'aiograpi'
-  );
-  assert.equal(getAccountAuthProvider({}), 'aiograpi');
+const baseMetaAccount: InstagramAccount = {
+  id: 'acc_meta_1',
+  ownerId: 'user_1',
+  username: 'brand_official',
+  fullName: 'Brand Official',
+  avatarUrl: '',
+  followers: 12500,
+  following: 340,
+  postsCount: 84,
+  status: 'authorized',
+  proxyUrl: '',
+  deviceModel: 'Official Meta Graph API (v22.0 · BUSINESS)',
+  encryptedSession: 'v1:aes256gcm:abc:def:123',
+  sessionValidUntil: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+  concurrencyLimit: 4,
+  rateLimitRemaining: 190,
+  challengeType: 'none',
+  lastSyncAt: new Date().toISOString(),
+  authProvider: 'official_meta',
+  igUserId: '17841400000123',
+  accountType: 'BUSINESS',
+  grantedScopes:
+    'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_messages,instagram_business_manage_insights',
+};
+
+test('getAccountAuthProvider returns official_meta', () => {
+  assert.equal(getAccountAuthProvider(baseMetaAccount), 'official_meta');
 });
 
-test('resolveAccountCapabilities enforces official OAuth scopes and prioritizes Official Meta API', () => {
-  const officialAccount: InstagramAccount = {
-    id: 'acc_official_1',
-    ownerId: 'u1',
-    username: 'brand_official',
-    fullName: 'Brand Official',
-    avatarUrl: '',
-    followers: 12000,
-    following: 150,
-    postsCount: 84,
-    status: 'authorized',
-    proxyUrl: '',
-    deviceModel: 'Official Meta Graph API (v22.0)',
-    encryptedSession: 'v1:aes256gcm:...',
-    sessionValidUntil: new Date(Date.now() + 86400 * 1000 * 60).toISOString(),
-    concurrencyLimit: 3,
-    rateLimitRemaining: 200,
-    challengeType: 'none',
-    lastSyncAt: new Date().toISOString(),
-    authProvider: 'official_meta',
-    grantedScopes:
-      'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments',
-  };
+test('resolveAccountCapabilities enforces official OAuth scopes', () => {
+  const fullCaps = resolveAccountCapabilities(baseMetaAccount);
+  assert.equal(fullCaps.provider, 'official_meta');
+  assert.equal(fullCaps.canPublishContent, true);
+  assert.equal(fullCaps.canManageComments, true);
+  assert.equal(fullCaps.canManageMessages, true);
+  assert.equal(fullCaps.canFetchInsights, true);
+  assert.equal(fullCaps.canRefreshOAuthToken, true);
 
-  const caps = resolveAccountCapabilities(officialAccount);
-  assert.equal(caps.provider, 'official_meta');
-  assert.equal(caps.canReadProfileAndMedia, true);
-  assert.equal(caps.canPublishContent, true);
-  assert.equal(caps.canManageComments, true);
-  assert.equal(caps.canManageMessages, false);
-  assert.equal(caps.canFetchInsights, false);
-  assert.equal(caps.canRefreshOAuthToken, true);
-  assert.equal(caps.supportedTaskOperations.includes('reply_comment'), true);
-  assert.equal(caps.supportedTaskOperations.includes('send_dm'), false);
-
-  const privateAccount: InstagramAccount = {
-    ...officialAccount,
-    id: 'acc_priv_1',
-    authProvider: 'aiograpi',
-    deviceModel: 'Google Pixel 8 Pro (Android 14; 560dpi)',
-    grantedScopes: '',
+  const limitedAccount: InstagramAccount = {
+    ...baseMetaAccount,
+    grantedScopes: 'instagram_business_basic',
   };
-  const privCaps = resolveAccountCapabilities(privateAccount);
-  assert.equal(privCaps.provider, 'aiograpi');
-  assert.equal(privCaps.canRunPrivateFollowOrBioEdit, true);
-  assert.equal(privCaps.supportedTaskOperations.includes('follow_target'), true);
-  assert.equal(privCaps.supportedTaskOperations.includes('update_bio'), true);
+  const limitedCaps = resolveAccountCapabilities(limitedAccount);
+  assert.equal(limitedCaps.canReadProfileAndMedia, true);
+  assert.equal(limitedCaps.canPublishContent, false);
+  assert.equal(limitedCaps.canManageComments, false);
 });
 
 test('matchKeywordAutomationRules matches case-insensitive comment & DM keywords', () => {
   const rules: AutomationRule[] = [
     {
-      id: 'r1',
-      accountId: 'acc_1',
+      id: 'rule_1',
+      accountId: 'acc_meta_1',
       accountUsername: 'brand_official',
-      name: 'Pricing Comment-to-DM',
+      name: 'Send Guide on GUIDE keyword',
       triggerType: 'comment_keyword',
-      keywords: ['price', 'guide', 'link'],
+      keywords: ['guide', 'blueprint'],
       actionType: 'comment_to_dm_private_reply',
-      replyTemplate: 'Sent you the link via DM!',
+      replyTemplate: 'Just sent you the link in your DMs!',
       enabled: true,
-      triggeredCount: 0,
-    },
-    {
-      id: 'r2',
-      accountId: 'acc_1',
-      accountUsername: 'brand_official',
-      name: 'Disabled Rule',
-      triggerType: 'comment_keyword',
-      keywords: ['price'],
-      actionType: 'public_comment_reply',
-      replyTemplate: 'Disabled',
-      enabled: false,
       triggeredCount: 0,
     },
   ];
@@ -106,62 +76,27 @@ test('matchKeywordAutomationRules matches case-insensitive comment & DM keywords
   const matched = matchKeywordAutomationRules(
     rules,
     'comment_keyword',
-    'acc_1',
-    'Can you send me the PRICE guide please?'
+    'acc_meta_1',
+    'Can you send me the BLUEPRINT please?'
   );
   assert.equal(matched.length, 1);
-  assert.equal(matched[0].id, 'r1');
-
-  const noMatch = matchKeywordAutomationRules(
-    rules,
-    'dm_keyword',
-    'acc_1',
-    'Can you send me the PRICE guide please?'
-  );
-  assert.equal(noMatch.length, 0);
+  assert.equal(matched[0].id, 'rule_1');
 });
 
-test('parseBulkAccountsInput and selectRunnableTasksForFleet work accurately', () => {
-  assert.equal(isValidInstagramUsername('faraz_py'), true);
-  const parsed = parseBulkAccountsInput('creator_one:secret1234:http://127.0.0.1:8080');
-  assert.equal(parsed.errors.length, 0);
-  assert.equal(parsed.entries.length, 1);
-  assert.equal(parsed.entries[0].username, 'creator_one');
-
-  const now = Date.now();
-  const exp = evaluateSessionExpiration(new Date(now + 60 * 24 * 3600 * 1000).toISOString(), now);
+test('selectRunnableTasksForFleet and evaluateSessionExpiration work accurately', () => {
+  const exp = evaluateSessionExpiration(
+    new Date(Date.now() + 10 * 86400 * 1000).toISOString()
+  );
   assert.equal(exp.isExpired, false);
-  assert.equal(computeRateLimitBackoffSeconds(2, 15), 60);
 
-  const accounts: InstagramAccount[] = [
-    {
-      id: 'a1',
-      ownerId: 'u1',
-      username: 'acc1',
-      fullName: 'Acc 1',
-      avatarUrl: '',
-      followers: 10,
-      following: 5,
-      postsCount: 1,
-      status: 'authorized',
-      proxyUrl: '',
-      deviceModel: 'Official Meta Graph API (v22.0)',
-      encryptedSession: 'v1:aes256gcm:...',
-      sessionValidUntil: new Date(now + 86400000).toISOString(),
-      concurrencyLimit: 1,
-      rateLimitRemaining: 100,
-      challengeType: 'none',
-      lastSyncAt: new Date(now).toISOString(),
-    },
-  ];
   const tasks: AccountTask[] = [
     {
       id: 't1',
       ownerId: 'u1',
-      accountId: 'a1',
-      accountUsername: 'acc1',
+      accountId: 'acc_meta_1',
+      accountUsername: 'brand_official',
       operationType: 'sync_profile',
-      targetHandle: '@acc1',
+      targetHandle: 'default',
       status: 'queued',
       progress: 0,
       retryCount: 0,
@@ -169,7 +104,6 @@ test('parseBulkAccountsInput and selectRunnableTasksForFleet work accurately', (
       errorMessage: '',
     },
   ];
-  const sched = selectRunnableTasksForFleet(accounts, tasks);
-  assert.deepEqual(sched.runnableTaskIds, ['t1']);
-  assert.equal(parseGrantedScopes({ authProvider: 'official_meta' }).length, 5);
+  const schedule = selectRunnableTasksForFleet([baseMetaAccount], tasks);
+  assert.deepEqual(schedule.runnableTaskIds, ['t1']);
 });

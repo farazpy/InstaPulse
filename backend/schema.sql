@@ -1,7 +1,7 @@
--- InstaPulse MySQL 8.0+ Production Schema (Backward-Compatible Dual Auth Migration)
--- Stores Instagram accounts (Official Meta Graph API OAuth + Private aiograpi),
--- AES-256-GCM encrypted session/token envelopes, account-isolated task queues,
--- keyword automation rules, webhook events, and immutable operation activity logs.
+-- InstaPulse MySQL 8.0+ Production Schema (Official Meta Instagram Graph API & OAuth 2.0)
+-- Stores Official Meta Instagram Business/Creator accounts, AES-256-GCM encrypted
+-- 60-day long-lived OAuth 2.0 access tokens, async task queues, keyword automation rules,
+-- real-time webhook events, and immutable operation activity logs.
 
 CREATE DATABASE IF NOT EXISTS instapulse
   CHARACTER SET utf8mb4
@@ -20,35 +20,23 @@ CREATE TABLE IF NOT EXISTS instagram_accounts (
     posts_count INT UNSIGNED NOT NULL DEFAULT 0,
     status ENUM(
         'authorized',
-        'two_factor_required',
-        'challenge_required',
         'session_expired',
         'rate_limited'
     ) NOT NULL DEFAULT 'authorized',
-    auth_provider ENUM('official_meta', 'aiograpi') NOT NULL DEFAULT 'aiograpi',
+    auth_provider VARCHAR(32) NOT NULL DEFAULT 'official_meta',
     ig_user_id VARCHAR(64) NOT NULL DEFAULT '',
-    account_type VARCHAR(32) NOT NULL DEFAULT 'PERSONAL',
+    account_type VARCHAR(32) NOT NULL DEFAULT 'BUSINESS',
     granted_scopes VARCHAR(512) NOT NULL DEFAULT '',
-    proxy_url VARCHAR(256) NOT NULL DEFAULT '',
-    device_model VARCHAR(120) NOT NULL DEFAULT 'OnePlus 9 Pro (Android 13; 480dpi)',
-    encrypted_session TEXT NOT NULL COMMENT 'AES-256-GCM IV + AuthTag + Ciphertext hex of Official Meta OAuth token or aiograpi cl.get_settings()',
+    encrypted_session TEXT NOT NULL COMMENT 'AES-256-GCM IV + AuthTag + Ciphertext hex of Official Meta OAuth 2.0 long-lived token',
     session_valid_until DATETIME NOT NULL,
-    concurrency_limit TINYINT UNSIGNED NOT NULL DEFAULT 2,
-    rate_limit_remaining SMALLINT UNSIGNED NOT NULL DEFAULT 180,
-    challenge_type VARCHAR(64) NOT NULL DEFAULT 'none',
+    concurrency_limit TINYINT UNSIGNED NOT NULL DEFAULT 4,
+    rate_limit_remaining SMALLINT UNSIGNED NOT NULL DEFAULT 200,
     last_sync_at DATETIME NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_owner_username_provider (owner_id, username, auth_provider),
+    UNIQUE KEY uq_owner_username (owner_id, username),
     INDEX idx_owner_status (owner_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Backward-compatible migration for existing databases
-ALTER TABLE instagram_accounts
-    ADD COLUMN IF NOT EXISTS auth_provider ENUM('official_meta', 'aiograpi') NOT NULL DEFAULT 'aiograpi',
-    ADD COLUMN IF NOT EXISTS ig_user_id VARCHAR(64) NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS account_type VARCHAR(32) NOT NULL DEFAULT 'PERSONAL',
-    ADD COLUMN IF NOT EXISTS granted_scopes VARCHAR(512) NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS account_tasks (
     id VARCHAR(128) PRIMARY KEY,
@@ -58,11 +46,8 @@ CREATE TABLE IF NOT EXISTS account_tasks (
     operation_type ENUM(
         'validate_session',
         'sync_profile',
-        'update_bio',
         'publish_media',
         'fetch_insights',
-        'warm_session',
-        'follow_target',
         'refresh_token',
         'reply_comment',
         'send_dm'
@@ -110,7 +95,6 @@ CREATE TABLE IF NOT EXISTS activity_logs (
         'auth',
         'session_vault',
         'task_queue',
-        'challenge',
         'rate_limit',
         'meta_oauth',
         'webhook'

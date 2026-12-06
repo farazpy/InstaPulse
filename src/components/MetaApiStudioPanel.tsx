@@ -986,6 +986,74 @@ export const MetaApiStudioPanel: React.FC<MetaApiStudioPanelProps> = ({
                   className="w-full px-3 py-2 text-xs font-mono bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
                 />
               </div>
+
+              <div>
+                <label
+                  htmlFor="meta-deauth-url"
+                  className="block text-xs font-medium text-slate-700 mb-1.5"
+                >
+                  Deauthorize Callback URL (Required in Business Login Settings)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="meta-deauth-url"
+                    type="text"
+                    readOnly
+                    value={`${window.location.origin}/api/webhooks/instagram/deauthorize`}
+                    className="flex-1 px-3 py-2 text-xs font-mono bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        'deauth',
+                        `${window.location.origin}/api/webhooks/instagram/deauthorize`
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-2 text-xs text-slate-700 bg-[#F9FAFB] border border-slate-200 rounded-lg hover:bg-slate-100 shrink-0"
+                  >
+                    {copiedField === 'deauth' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="meta-deletion-url"
+                  className="block text-xs font-medium text-slate-700 mb-1.5"
+                >
+                  Data Deletion Request URL
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="meta-deletion-url"
+                    type="text"
+                    readOnly
+                    value={`${window.location.origin}/api/webhooks/instagram/data-deletion`}
+                    className="flex-1 px-3 py-2 text-xs font-mono bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        'deletion',
+                        `${window.location.origin}/api/webhooks/instagram/data-deletion`
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-2 text-xs text-slate-700 bg-[#F9FAFB] border border-slate-200 rounded-lg hover:bg-slate-100 shrink-0"
+                  >
+                    {copiedField === 'deletion' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Official Instagram Permissions Scope Matrix */}

@@ -16,7 +16,6 @@ import {
 import {
   computeRateLimitBackoffSeconds,
   formatOperationLabel,
-  getAccountAuthProvider,
   resolveAccountCapabilities,
 } from '../utils/accountEngine';
 
@@ -35,60 +34,45 @@ interface TaskQueuePanelProps {
   onDeleteTask: (taskId: string) => Promise<void>;
 }
 
-const ALL_OPERATIONS: Array<{
+const OFFICIAL_META_OPERATIONS: Array<{
   value: TaskOperationType;
   label: string;
-  providerHint: string;
+  endpointHint: string;
 }> = [
   {
     value: 'sync_profile',
-    label: 'Sync Profile & Metrics (Graph /me or user_info)',
-    providerHint: 'Official Meta prioritized',
+    label: 'Sync Official Profile & Metrics',
+    endpointHint: 'GET /me',
   },
   {
     value: 'validate_session',
-    label: 'Validate OAuth Token / Session Cookie',
-    providerHint: 'Official Meta prioritized',
+    label: 'Validate Official OAuth 2.0 Token',
+    endpointHint: 'AES-256-GCM + GET /me',
   },
   {
     value: 'refresh_token',
-    label: 'Refresh 60-Day Long-Lived OAuth Token (ig_refresh_token)',
-    providerHint: 'Official Meta API',
+    label: 'Refresh 60-Day Long-Lived OAuth Token',
+    endpointHint: 'GET /refresh_access_token',
   },
   {
     value: 'fetch_insights',
     label: 'Fetch Account Insights & Reach Analytics',
-    providerHint: 'Official Meta prioritized',
+    endpointHint: 'GET /{id}/insights',
   },
   {
     value: 'publish_media',
     label: 'Publish Feed / Reel Media Container',
-    providerHint: 'Official Meta prioritized',
+    endpointHint: 'POST /{id}/media_publish',
   },
   {
     value: 'reply_comment',
     label: 'Reply to Comment ({comment_id}|message)',
-    providerHint: 'Official Meta API',
+    endpointHint: 'POST /{comment_id}/replies',
   },
   {
     value: 'send_dm',
     label: 'Send Direct Message ({recipient_id}|message)',
-    providerHint: 'Official Meta API',
-  },
-  {
-    value: 'warm_session',
-    label: 'Timeline Session Keep-Alive (reel_tray_feed)',
-    providerHint: 'Private API (aiograpi)',
-  },
-  {
-    value: 'update_bio',
-    label: 'Update Biography / Link (account_edit)',
-    providerHint: 'Private API (aiograpi)',
-  },
-  {
-    value: 'follow_target',
-    label: 'Authorized Target Follow (user_follow)',
-    providerHint: 'Private API (aiograpi)',
+    endpointHint: 'POST /{id}/messages',
   },
 ];
 
@@ -102,8 +86,10 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
   onRetryFailedTask,
   onDeleteTask,
 }) => {
-  const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL_AUTHORIZED');
-  const [operationType, setOperationType] = useState<TaskOperationType>('sync_profile');
+  const [selectedAccountId, setSelectedAccountId] =
+    useState<string>('ALL_AUTHORIZED');
+  const [operationType, setOperationType] =
+    useState<TaskOperationType>('sync_profile');
   const [targetHandle, setTargetHandle] = useState('');
   const [isDispatching, setIsDispatching] = useState(false);
 
@@ -118,10 +104,10 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
     : null;
 
   const availableOperations = selectedCapabilities
-    ? ALL_OPERATIONS.filter((op) =>
+    ? OFFICIAL_META_OPERATIONS.filter((op) =>
         selectedCapabilities.supportedTaskOperations.includes(op.value)
       )
-    : ALL_OPERATIONS;
+    : OFFICIAL_META_OPERATIONS;
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,7 +119,11 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
 
     setIsDispatching(true);
     try {
-      await onEnqueueTask(targetIds, operationType, targetHandle.trim() || 'default_payload');
+      await onEnqueueTask(
+        targetIds,
+        operationType,
+        targetHandle.trim() || 'default_payload'
+      );
     } finally {
       setIsDispatching(false);
     }
@@ -149,10 +139,10 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Unified Async Task Queue & Concurrency Scheduler
+              Official Meta Graph API Async Task Queue & Concurrency Scheduler
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Prioritizes Official Meta Graph API for OAuth-connected accounts and routes Private API accounts through isolated aiograpi workers with semaphore rate budgets.
+              Executes Official Meta Instagram Graph API operations with per-account asyncio.Semaphore concurrency limits and automatic rate-limit backoff.
             </p>
           </div>
 
@@ -182,7 +172,10 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
           <div>
-            <label htmlFor="queue-account-select" className="block text-xs font-medium text-slate-700 mb-1.5">
+            <label
+              htmlFor="queue-account-select"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
               Target Account Scope
             </label>
             <select
@@ -196,7 +189,9 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
                   if (acc) {
                     const caps = resolveAccountCapabilities(acc);
                     if (!caps.supportedTaskOperations.includes(operationType)) {
-                      setOperationType(caps.supportedTaskOperations[0] || 'sync_profile');
+                      setOperationType(
+                        caps.supportedTaskOperations[0] || 'sync_profile'
+                      );
                     }
                   }
                 }
@@ -204,42 +199,45 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
               className="w-full px-3 py-2 text-xs bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
             >
               <option value="ALL_AUTHORIZED">
-                All Authorized Accounts ({authorizedAccounts.length})
+                All Authorized Official Accounts ({authorizedAccounts.length})
               </option>
-              {accounts.map((acc) => {
-                const providerLabel =
-                  getAccountAuthProvider(acc) === 'official_meta'
-                    ? 'Official Meta API'
-                    : 'Private API (aiograpi)';
-                return (
-                  <option key={acc.id} value={acc.id}>
-                    @{acc.username} ({providerLabel} · {acc.status} · max {acc.concurrencyLimit}x)
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="queue-op-select" className="block text-xs font-medium text-slate-700 mb-1.5">
-              Unified Operation Method
-            </label>
-            <select
-              id="queue-op-select"
-              value={operationType}
-              onChange={(e) => setOperationType(e.target.value as TaskOperationType)}
-              className="w-full px-3 py-2 text-xs bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
-            >
-              {availableOperations.map((op) => (
-                <option key={op.value} value={op.value}>
-                  {op.label} [{op.providerHint}]
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  @{acc.username} (Official Meta API · {acc.status} · max{' '}
+                  {acc.concurrencyLimit}x)
                 </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label htmlFor="queue-target-input" className="block text-xs font-medium text-slate-700 mb-1.5">
+            <label
+              htmlFor="queue-op-select"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
+              Official Meta Graph API Operation
+            </label>
+            <select
+              id="queue-op-select"
+              value={operationType}
+              onChange={(e) =>
+                setOperationType(e.target.value as TaskOperationType)
+              }
+              className="w-full px-3 py-2 text-xs bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
+            >
+              {availableOperations.map((op) => (
+                <option key={op.value} value={op.value}>
+                  {op.label} [{op.endpointHint}]
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="queue-target-input"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
               Target Parameter / Payload
             </label>
             <input
@@ -248,7 +246,7 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
               required
               value={targetHandle}
               onChange={(e) => setTargetHandle(e.target.value)}
-              placeholder="URL|caption, comment_id|reply, or @target..."
+              placeholder="URL|caption, comment_id|reply, or recipient_id|text..."
               className="w-full px-3 py-2 text-xs font-mono bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
             />
           </div>
@@ -264,20 +262,6 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
             </button>
           </div>
         </div>
-
-        {selectedCapabilities && (
-          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-            <div>
-              Selected Engine:{' '}
-              <span className="font-semibold text-slate-900">
-                {selectedCapabilities.providerLabel}
-              </span>
-            </div>
-            <div className="font-mono text-slate-500">
-              Permitted Operations: {selectedCapabilities.supportedTaskOperations.join(', ')}
-            </div>
-          </div>
-        )}
       </form>
 
       {/* Active & Historical Task Queue Table */}
@@ -286,8 +270,8 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-[#F9FAFB] text-[11px] font-semibold text-slate-500">
-                <th className="py-3 pl-4 pr-3">Account & Engine</th>
-                <th className="py-3 px-3">Dispatched Operation</th>
+                <th className="py-3 pl-4 pr-3">Official Account</th>
+                <th className="py-3 px-3">Graph API Operation</th>
                 <th className="py-3 px-3">Target Payload</th>
                 <th className="py-3 px-3">Queue State</th>
                 <th className="py-3 px-3 w-48">Real-Time Progress</th>
@@ -298,30 +282,31 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
             <tbody className="divide-y divide-slate-200 text-xs">
               {tasks.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
-                    No tasks currently queued. Use the scheduler above to dispatch individual or bulk account operations.
+                  <td
+                    colSpan={7}
+                    className="py-12 text-center text-slate-500"
+                  >
+                    No Graph API tasks currently queued. Use the scheduler above
+                    to dispatch individual or bulk Official Meta API operations.
                   </td>
                 </tr>
               ) : (
                 tasks.map((task) => {
-                  const backoffSec = computeRateLimitBackoffSeconds(task.retryCount);
-                  const taskAcc = accounts.find((a) => a.id === task.accountId);
-                  const isOfficial = taskAcc
-                    ? getAccountAuthProvider(taskAcc) === 'official_meta'
-                    : false;
+                  const backoffSec = computeRateLimitBackoffSeconds(
+                    task.retryCount
+                  );
 
                   return (
-                    <tr key={task.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={task.id}
+                      className="hover:bg-slate-50/80 transition-colors"
+                    >
                       <td className="py-3 pl-4 pr-3">
                         <div className="font-semibold text-slate-900">
                           @{task.accountUsername}
                         </div>
-                        <div
-                          className={`text-[11px] font-medium mt-0.5 ${
-                            isOfficial ? 'text-blue-700' : 'text-slate-500'
-                          }`}
-                        >
-                          {isOfficial ? 'Official Meta API' : 'Private API (aiograpi)'}
+                        <div className="text-[11px] font-medium text-blue-700 mt-0.5">
+                          Official Meta API
                         </div>
                       </td>
                       <td className="py-3 px-3 text-slate-800">
@@ -341,7 +326,8 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
                           {task.status === 'queued' && (
                             <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                           )}
-                          {(task.status === 'rate_limited_backoff' || task.status === 'failed') && (
+                          {(task.status === 'rate_limited_backoff' ||
+                            task.status === 'failed') && (
                             <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                           )}
                           <span
@@ -390,7 +376,8 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
                       </td>
                       <td className="py-3 pl-3 pr-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          {(task.status === 'failed' || task.status === 'rate_limited_backoff') && (
+                          {(task.status === 'failed' ||
+                            task.status === 'rate_limited_backoff') && (
                             <button
                               type="button"
                               aria-label={`Retry task for @${task.accountUsername}`}

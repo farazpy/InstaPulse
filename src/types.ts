@@ -1,20 +1,15 @@
-export type AuthProvider = 'official_meta' | 'aiograpi';
+export type AuthProvider = 'official_meta';
 
 export type AccountStatus =
   | 'authorized'
-  | 'two_factor_required'
-  | 'challenge_required'
   | 'session_expired'
   | 'rate_limited';
 
 export type TaskOperationType =
   | 'validate_session'
   | 'sync_profile'
-  | 'update_bio'
   | 'publish_media'
   | 'fetch_insights'
-  | 'warm_session'
-  | 'follow_target'
   | 'refresh_token'
   | 'reply_comment'
   | 'send_dm';
@@ -30,7 +25,6 @@ export type LogCategory =
   | 'auth'
   | 'session_vault'
   | 'task_queue'
-  | 'challenge'
   | 'rate_limit'
   | 'meta_oauth'
   | 'webhook';
@@ -62,7 +56,6 @@ export interface InstagramAccount {
   rateLimitRemaining: number;
   challengeType: string;
   lastSyncAt: string;
-  // Dual authentication & Official Meta API fields (backward-compatible)
   authProvider?: AuthProvider;
   igUserId?: string;
   accountType?: string;
@@ -99,14 +92,6 @@ export interface ActivityLog {
   createdAt?: unknown;
 }
 
-export interface BulkImportParsedEntry {
-  username: string;
-  password: string;
-  proxyUrl: string;
-  deviceModel: string;
-  rawSession?: string;
-}
-
 export interface MetaApiConfig {
   appId: string;
   hasAppSecret: boolean;
@@ -124,14 +109,20 @@ export interface MetaApiConfig {
 export interface OfficialMediaItem {
   id: string;
   caption?: string;
-  media_type: 'IMAGE' | 'VIDEO' | 'CAROUSEL_ALBUM' | 'REELS';
+  media_type?: 'IMAGE' | 'VIDEO' | 'CAROUSEL_ALBUM' | 'REELS';
+  mediaType?: 'IMAGE' | 'VIDEO' | 'CAROUSEL_ALBUM' | 'REELS';
   media_product_type?: string;
+  mediaProductType?: string;
   media_url?: string;
+  mediaUrl?: string;
   thumbnail_url?: string;
+  thumbnailUrl?: string;
   permalink?: string;
   timestamp?: string;
   like_count?: number;
+  likeCount?: number;
   comments_count?: number;
+  commentsCount?: number;
 }
 
 export interface OfficialCommentItem {
@@ -141,20 +132,26 @@ export interface OfficialCommentItem {
   timestamp: string;
   hidden?: boolean;
   like_count?: number;
+  likeCount?: number;
 }
 
 export interface OfficialConversationItem {
   id: string;
-  updated_time: string;
+  updatedTime?: string;
+  updated_time?: string;
   participants?: {
-    data: Array<{ id: string; username?: string; name?: string }>;
+    data?: Array<{ id: string; username?: string; name?: string }>;
   };
   messages?: {
-    data: Array<{
+    data?: Array<{
       id: string;
-      message: string;
-      from?: { id: string; username?: string; name?: string };
-      created_time: string;
+      text?: string;
+      message?: string;
+      from?: { id?: string; username?: string; name?: string };
+      fromUsername?: string;
+      fromId?: string;
+      created_time?: string;
+      createdTime?: string;
     }>;
   };
 }
