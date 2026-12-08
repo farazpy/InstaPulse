@@ -346,6 +346,7 @@ class MetaConfigUpdateRequest(BaseModel):
 
 class MetaOAuthExchangeRequest(BaseModel):
     code: str
+    state: Optional[str] = ""
     redirectUri: Optional[str] = ""
     scopes: Optional[List[str]] = None
 
@@ -593,11 +594,30 @@ async def test_meta_api_config() -> JSONResponse:
 # ============================================================================
 # Official Instagram OAuth 2.0 Authorization URL, Code Exchange & Token Connect
 # ============================================================================
+OAUTH_STATE_REDIRECT_MAP: Dict[str, str] = {}
+LAST_OAUTH_REDIRECT_URI: str = ""
+
+
+def normalize_oauth_redirect_uri(uri: str) -> str:
+    cleaned = (uri or "").strip()
+    if "#" in cleaned:
+        cleaned = cleaned.split("#")[0]
+    if (
+        cleaned.startswith("http://")
+        and "localhost" not in cleaned
+        and "127.0.0.1" not in cleaned
+        and "0.0.0.0" not in cleaned
+    ):
+        cleaned = "https://" + cleaned[len("http://") :]
+    return cleaned
+
+
 @app.get("/api/meta/oauth/url")
 async def get_meta_oauth_url(
     redirect_uri: Optional[str] = Query(default=""),
     scopes: Optional[str] = Query(default=""),
 ) -> JSONResponse:
+    global LAST_OAUTH_REDIRECT_URI
     app_id = META_CONFIG.get("appId", "").strip()
     if not app_id:
         return JSONResponse(
@@ -610,17 +630,32 @@ async def get_meta_oauth_url(
             },
         )
 
-    resolved_redirect = (
-        redirect_uri.strip()
-        if redirect_uri and redirect_uri.strip()
-        else META_CONFIG.get("redirectUri", "")
+    configured_redirect = normalize_oauth_redirect_uri(
+        META_CONFIG.get("redirectUri", "")
     )
+    requested_redirect = normalize_oauth_redirect_uri(redirect_uri or "")
+
+    # Prefer the user's configured non-localhost redirectUri if saved, otherwise the browser's requested redirectUri
+    if (
+        configured_redirect
+        and "localhost" not in configured_redirect
+        and "127.0.0.1" not in configured_redirect
+    ):
+        resolved_redirect = configured_redirect
+    elif requested_redirect:
+        resolved_redirect = requested_redirect
+    else:
+        resolved_redirect = configured_redirect
+
     scope_list = (
         [s.strip() for s in scopes.split(",") if s.strip()]
         if scopes
         else META_CONFIG.get("scopes", OFFICIAL_DEFAULT_SCOPES)
     )
     state = secrets.token_urlsafe(16)
+    OAUTH_STATE_REDIRECT_MAP[state] = resolved_redirect
+    LAST_OAUTH_REDIRECT_URI = resolved_redirect
+
     params = urlencode(
         {
             "enable_fb_login": "0",
@@ -654,9 +689,25 @@ async def exchange_meta_oauth_code(req: MetaOAuthExchangeRequest) -> JSONRespons
 
     app_id = META_CONFIG.get("appId", "").strip()
     app_secret = META_CONFIG.get("appSecret", "").strip()
-    redirect_uri = (req.redirectUri or META_CONFIG.get("redirectUri", "")).strip()
-    if "#" in redirect_uri:
-        redirect_uri = redirect_uri.split("#")[0]
+
+    state_key = (req.state or "").strip()
+    configured_redirect = normalize_oauth_redirect_uri(
+        META_CONFIG.get("redirectUri", "")
+    )
+    req_redirect = normalize_oauth_redirect_uri(req.redirectUri or "")
+
+    if state_key and state_key in OAUTH_STATE_REDIRECT_MAP:
+        redirect_uri = OAUTH_STATE_REDIRECT_MAP.pop(state_key)
+    elif LAST_OAUTH_REDIRECT_URI:
+        redirect_uri = LAST_OAUTH_REDIRECT_URI
+    elif (
+        configured_redirect
+        and "localhost" not in configured_redirect
+        and "127.0.0.1" not in configured_redirect
+    ):
+        redirect_uri = configured_redirect
+    else:
+        redirect_uri = req_redirect or configured_redirect
 
     if not app_id or not app_secret:
         return JSONResponse(
@@ -665,6 +716,10 @@ async def exchange_meta_oauth_code(req: MetaOAuthExchangeRequest) -> JSONRespons
                 "error": "Instagram App ID and App Secret must be configured on the backend to exchange OAuth codes."
             },
         )
+
+    logger.info(
+        f"Exchanging Instagram OAuth code with redirect_uri={redirect_uri}"
+    )
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -689,7 +744,12 @@ async def exchange_meta_oauth_code(req: MetaOAuthExchangeRequest) -> JSONRespons
                     or (token_data.get("error") or {}).get("message")
                     or f"OAuth token exchange failed (HTTP {token_resp.status_code})"
                 )
-                return JSONResponse(status_code=400, content={"error": err_msg})
+                return JSONResponse(
+                    status_code=400,
+                    content={
+                        "error": f"{err_msg} (redirect_uri sent: {redirect_uri})"
+                    },
+                )
 
             if isinstance(token_data.get("data"), list) and token_data["data"]:
                 entry = token_data["data"][0]

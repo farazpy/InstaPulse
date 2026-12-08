@@ -202,11 +202,19 @@ const oauthCallbackHandler = async (req: Request, res: Response) => {
     return;
   }
 
-  const rawProto =
-    (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
-  const proto = rawProto.split(',')[0].trim();
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
   const host =
     (req.headers['x-forwarded-host'] as string) || req.get('host') || 'localhost';
+  const isLocalHost =
+    host.startsWith('localhost') ||
+    host.startsWith('127.0.0.1') ||
+    host.startsWith('0.0.0.0');
+  const forwardedProto = (req.headers['x-forwarded-proto'] as string) || '';
+  const proto = forwardedProto
+    ? forwardedProto.split(',')[0].trim()
+    : isLocalHost
+    ? req.protocol || 'http'
+    : 'https';
   const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   const callbackRedirectUri =
     appUrl && appUrl !== 'MY_APP_URL'
@@ -219,7 +227,11 @@ const oauthCallbackHandler = async (req: Request, res: Response) => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, redirectUri: callbackRedirectUri }),
+        body: JSON.stringify({
+          code,
+          state,
+          redirectUri: callbackRedirectUri,
+        }),
       }
     );
     const data = await upstream.json();
