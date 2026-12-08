@@ -175,6 +175,17 @@ def _extract_meta_token_payload(encrypted_session: str) -> Dict[str, Any]:
     return payload
 
 
+def _extract_user_dict_from_meta(raw_json: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw_json, dict) or raw_json.get("error"):
+        return None
+    data_field = raw_json.get("data")
+    if isinstance(data_field, list) and len(data_field) > 0 and isinstance(data_field[0], dict):
+        return data_field[0]
+    if isinstance(data_field, dict):
+        return data_field
+    return raw_json
+
+
 async def fetch_official_meta_profile(
     access_token: str,
     api_version: Optional[str] = None,
@@ -182,28 +193,41 @@ async def fetch_official_meta_profile(
 ) -> Dict[str, Any]:
     ver = api_version or META_CONFIG.get("apiVersion", "v22.0")
 
-    endpoints_to_try = [
-        (
-            "https://graph.instagram.com/me",
-            "id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography",
-        ),
-        (
-            f"https://graph.instagram.com/{ver}/me",
-            "id,username,name,account_type,profile_picture_url,followers_count,media_count",
-        ),
-        ("https://graph.instagram.com/me", "id,username,account_type,media_count"),
+    endpoints_to_try: List[Tuple[str, str]] = [
+        # 1. Standard Instagram Login profile queries
+        ("https://graph.instagram.com/me", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
+        (f"https://graph.instagram.com/{ver}/me", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
+        ("https://graph.instagram.com/me", "user_id,username,account_type,profile_picture_url,followers_count,media_count"),
+        (f"https://graph.instagram.com/{ver}/me", "user_id,username,account_type,profile_picture_url,followers_count,media_count"),
+        ("https://graph.instagram.com/me", "user_id,username,account_type"),
+        (f"https://graph.instagram.com/{ver}/me", "user_id,username,account_type"),
+        ("https://graph.instagram.com/me", "user_id,username"),
+        (f"https://graph.instagram.com/{ver}/me", "user_id,username"),
+        ("https://graph.instagram.com/me", "username"),
+        (f"https://graph.instagram.com/{ver}/me", "username"),
         ("https://graph.instagram.com/me", "id,username"),
+        (f"https://graph.instagram.com/{ver}/me", "id,username"),
     ]
+
     if fallback_user_id:
-        endpoints_to_try.append(
-            (
-                f"https://graph.instagram.com/{fallback_user_id}",
-                "id,username,account_type",
-            )
-        )
+        endpoints_to_try.extend([
+            (f"https://graph.instagram.com/{fallback_user_id}", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
+            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
+            (f"https://graph.instagram.com/{fallback_user_id}", "id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count"),
+            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count"),
+            (f"https://graph.instagram.com/{fallback_user_id}", "user_id,username"),
+            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "user_id,username"),
+            (f"https://graph.instagram.com/{fallback_user_id}", "username"),
+            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "username"),
+            (f"https://graph.facebook.com/{ver}/{fallback_user_id}", "id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography"),
+            (f"https://graph.facebook.com/{fallback_user_id}", "id,username,name,profile_picture_url,followers_count,follows_count,media_count"),
+            (f"https://graph.facebook.com/{ver}/{fallback_user_id}", "username,name"),
+            (f"https://graph.facebook.com/{ver}/me", "id,name,username"),
+        ])
 
     last_error: Optional[str] = None
     last_code: Optional[Any] = None
+
     async with httpx.AsyncClient(timeout=20.0) as client:
         for base_url, field_list in endpoints_to_try:
             try:
@@ -211,44 +235,118 @@ async def fetch_official_meta_profile(
                     base_url,
                     params={"fields": field_list, "access_token": access_token},
                 )
-                data = resp.json()
-                if resp.status_code == 200 and not data.get("error"):
+                raw_json = resp.json()
+                user_obj = _extract_user_dict_from_meta(raw_json)
+
+                if resp.status_code == 200 and user_obj:
                     ig_id = str(
-                        data.get("user_id")
-                        or data.get("id")
+                        user_obj.get("user_id")
+                        or user_obj.get("id")
                         or fallback_user_id
                         or ""
                     )
-                    app_scoped_id = str(data.get("id") or ig_id)
-                    username = (
-                        str(data.get("username") or f"ig_{ig_id}").strip().lower()
-                    )
-                    return {
-                        "igUserId": ig_id,
-                        "appScopedId": app_scoped_id,
-                        "username": username,
-                        "fullName": str(data.get("name") or f"@{username}"),
-                        "accountType": str(data.get("account_type") or "BUSINESS"),
-                        "avatarUrl": str(data.get("profile_picture_url") or ""),
-                        "followers": int(data.get("followers_count") or 0),
-                        "following": int(data.get("follows_count") or 0),
-                        "postsCount": int(data.get("media_count") or 0),
-                        "biography": str(data.get("biography") or ""),
-                        "website": str(data.get("website") or ""),
-                    }
+                    app_scoped_id = str(user_obj.get("id") or ig_id)
+                    raw_uname = user_obj.get("username")
+
+                    # If username was found, construct profile and attempt to augment with media count
+                    if raw_uname:
+                        username = str(raw_uname).strip().lower()
+                        full_name = str(user_obj.get("name") or f"@{username}")
+                        account_type = str(user_obj.get("account_type") or "BUSINESS")
+                        avatar_url = str(user_obj.get("profile_picture_url") or "")
+                        followers = int(user_obj.get("followers_count") or 0)
+                        following = int(user_obj.get("follows_count") or 0)
+                        posts_count = int(user_obj.get("media_count") or 0)
+                        bio = str(user_obj.get("biography") or "")
+                        website = str(user_obj.get("website") or "")
+
+                        # Try to get posts count and avatar from media if media_count is 0
+                        if posts_count == 0 or not avatar_url:
+                            try:
+                                target_id = ig_id or "me"
+                                media_resp = await client.get(
+                                    f"https://graph.instagram.com/{ver}/{target_id}/media",
+                                    params={
+                                        "fields": "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,username",
+                                        "limit": "25",
+                                        "access_token": access_token,
+                                    },
+                                )
+                                if media_resp.status_code == 200:
+                                    mdata = media_resp.json()
+                                    items = mdata.get("data") or []
+                                    if items and posts_count == 0:
+                                        posts_count = len(items)
+                                    if items and not avatar_url:
+                                        first_img = next(
+                                            (it.get("media_url") or it.get("thumbnail_url") for it in items if it.get("media_url")),
+                                            ""
+                                        )
+                                        if first_img:
+                                            avatar_url = first_img
+                            except Exception:
+                                pass
+
+                        return {
+                            "igUserId": ig_id,
+                            "appScopedId": app_scoped_id,
+                            "username": username,
+                            "fullName": full_name,
+                            "accountType": account_type,
+                            "avatarUrl": avatar_url,
+                            "followers": followers,
+                            "following": following,
+                            "postsCount": posts_count,
+                            "biography": bio,
+                            "website": website,
+                        }
                 else:
-                    err_obj = data.get("error") or {}
-                    last_error = (
-                        err_obj.get("message") or f"HTTP {resp.status_code}"
-                    )
+                    err_obj = (raw_json.get("error") if isinstance(raw_json, dict) else {}) or {}
+                    last_error = err_obj.get("message") or f"HTTP {resp.status_code}"
                     last_code = err_obj.get("code")
             except Exception as e:
                 last_error = str(e)
 
+        # Edge discovery: Try querying the user's /media edge directly to see if username is attached to posts
+        if fallback_user_id:
+            for media_target in (fallback_user_id, "me"):
+                try:
+                    media_resp = await client.get(
+                        f"https://graph.instagram.com/{ver}/{media_target}/media",
+                        params={
+                            "fields": "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,username",
+                            "limit": "10",
+                            "access_token": access_token,
+                        },
+                    )
+                    if media_resp.status_code == 200:
+                        mdata = media_resp.json()
+                        items = mdata.get("data") or []
+                        if items:
+                            first_item = items[0]
+                            discovered_username = first_item.get("username")
+                            first_avatar = first_item.get("media_url") or first_item.get("thumbnail_url") or ""
+                            if discovered_username:
+                                return {
+                                    "igUserId": str(fallback_user_id),
+                                    "appScopedId": str(fallback_user_id),
+                                    "username": str(discovered_username).strip().lower(),
+                                    "fullName": f"@{discovered_username}",
+                                    "accountType": "BUSINESS",
+                                    "avatarUrl": first_avatar,
+                                    "followers": 0,
+                                    "following": 0,
+                                    "postsCount": len(items),
+                                    "biography": "",
+                                    "website": "",
+                                }
+                except Exception:
+                    pass
+
     # If fallback_user_id is available from the OAuth code exchange, succeed and bind the account
     if fallback_user_id:
         logger.warning(
-            f"Graph API /me returned ({last_error}); binding authenticated user_id={fallback_user_id}."
+            f"Graph API profile queries returned ({last_error}); binding authenticated user_id={fallback_user_id}."
         )
         return {
             "igUserId": str(fallback_user_id),
@@ -359,6 +457,23 @@ class MetaConnectTokenRequest(BaseModel):
 
 class MetaTokenRefreshRequest(BaseModel):
     encryptedSession: str
+
+
+class MetaProfileSyncRequest(BaseModel):
+    encryptedSession: str
+    fallbackUserId: Optional[str] = ""
+
+
+class MetaAccountUpdateRequest(BaseModel):
+    accountId: str
+    encryptedSession: str
+    username: str
+    fullName: Optional[str] = ""
+    avatarUrl: Optional[str] = ""
+    followers: Optional[int] = None
+    following: Optional[int] = None
+    postsCount: Optional[int] = None
+    biography: Optional[str] = ""
 
 
 class MetaMediaListRequest(BaseModel):
@@ -945,6 +1060,83 @@ async def refresh_official_meta_token(req: MetaTokenRefreshRequest) -> JSONRespo
                     "message": f"Refreshed long-lived Official Meta OAuth token (valid until {expires_at[:10]}).",
                 },
             )
+    except Exception as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@app.post("/api/meta/profile/sync")
+async def sync_official_meta_profile(req: MetaProfileSyncRequest) -> JSONResponse:
+    try:
+        payload = _extract_meta_token_payload(req.encryptedSession)
+        access_token = payload["access_token"]
+        ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+        fallback_id = req.fallbackUserId or str(payload.get("ig_user_id") or "")
+
+        prof = await fetch_official_meta_profile(
+            access_token, api_version=ver, fallback_user_id=fallback_id
+        )
+
+        new_uname = prof.get("username")
+        encrypted_session = req.encryptedSession
+        if new_uname and not new_uname.startswith("ig_"):
+            payload["username"] = new_uname
+            payload["app_scoped_id"] = prof.get("appScopedId") or payload.get("app_scoped_id")
+            new_enc = CIPHER.encrypt_session(payload)
+            OFFICIAL_ACCOUNT_TOKENS[new_uname] = new_enc
+            if fallback_id:
+                OFFICIAL_ACCOUNT_TOKENS[fallback_id] = new_enc
+            encrypted_session = new_enc
+
+        return JSONResponse(
+            status_code=200,
+            content={
+                "synced": True,
+                "profile": prof,
+                "encryptedSession": encrypted_session,
+                "message": f"Synced Meta profile for @{prof['username']} ({prof['followers']} followers, {prof['postsCount']} posts).",
+            },
+        )
+    except Exception as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@app.post("/api/meta/account/update")
+async def update_official_meta_account(req: MetaAccountUpdateRequest) -> JSONResponse:
+    try:
+        clean_username = req.username.strip().replace("@", "").lower()
+        if not clean_username:
+            return JSONResponse(
+                status_code=400, content={"error": "Username cannot be empty."}
+            )
+
+        payload = _extract_meta_token_payload(req.encryptedSession)
+        payload["username"] = clean_username
+        payload["updated_at"] = int(time.time())
+        new_enc = CIPHER.encrypt_session(payload)
+
+        OFFICIAL_ACCOUNT_TOKENS[clean_username] = new_enc
+        ig_id = str(payload.get("ig_user_id") or "")
+        if ig_id:
+            OFFICIAL_ACCOUNT_TOKENS[ig_id] = new_enc
+
+        resolved_name = (
+            req.fullName.strip() if req.fullName and req.fullName.strip() else f"@{clean_username}"
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "updated": True,
+                "username": clean_username,
+                "fullName": resolved_name,
+                "avatarUrl": req.avatarUrl.strip() if req.avatarUrl else "",
+                "followers": req.followers if req.followers is not None else 0,
+                "following": req.following if req.following is not None else 0,
+                "postsCount": req.postsCount if req.postsCount is not None else 0,
+                "biography": req.biography.strip() if req.biography else "",
+                "encryptedSession": new_enc,
+                "message": f"Updated account details for @{clean_username} and synchronized AES-256-GCM vault token.",
+            },
+        )
     except Exception as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
 

@@ -454,6 +454,201 @@ export default function App() {
     });
   };
 
+  // Sync Profile directly with Meta Graph API
+  const handleSyncOfficialProfile = async (account: InstagramAccount) => {
+    const resp = await fetch('/api/meta/profile/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        encryptedSession: account.encryptedSession,
+        fallbackUserId: account.igUserId,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data.error || 'Failed to sync profile with Meta');
+    }
+
+    const prof = data.profile || {};
+    const updatedUsername =
+      prof.username && !prof.username.startsWith('ig_')
+        ? prof.username
+        : account.username;
+    const updatedFullName = prof.fullName || account.fullName;
+    const updatedAvatar =
+      prof.avatarUrl && prof.avatarUrl.startsWith('http')
+        ? prof.avatarUrl
+        : account.avatarUrl;
+    const updatedFollowers =
+      Number(prof.followers ?? account.followers) || 0;
+    const updatedFollowing =
+      Number(prof.following ?? account.following) || 0;
+    const updatedPosts =
+      Number(prof.postsCount ?? account.postsCount) || 0;
+    const updatedEncryptedSession =
+      data.encryptedSession || account.encryptedSession;
+    const nowIso = new Date().toISOString();
+
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, 'accounts', account.id), {
+          username: updatedUsername,
+          fullName: updatedFullName,
+          avatarUrl: updatedAvatar,
+          followers: updatedFollowers,
+          following: updatedFollowing,
+          postsCount: updatedPosts,
+          encryptedSession: updatedEncryptedSession,
+          lastSyncAt: nowIso,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(
+          err,
+          OperationType.UPDATE,
+          `accounts/${account.id}`
+        );
+      }
+    } else {
+      setAccounts((prev) =>
+        prev.map((a) =>
+          a.id === account.id
+            ? {
+                ...a,
+                username: updatedUsername,
+                fullName: updatedFullName,
+                avatarUrl: updatedAvatar,
+                followers: updatedFollowers,
+                following: updatedFollowing,
+                postsCount: updatedPosts,
+                encryptedSession: updatedEncryptedSession,
+                lastSyncAt: nowIso,
+              }
+            : a
+        )
+      );
+    }
+
+    await appendLog({
+      accountId: account.id,
+      accountUsername: updatedUsername,
+      category: 'meta_oauth',
+      severity: 'success',
+      message:
+        data.message ||
+        `Synced profile with Meta Graph API for @${updatedUsername}.`,
+      metadata: `Followers: ${updatedFollowers} · Posts: ${updatedPosts}`,
+    });
+  };
+
+  // Update & Save Account Details (Handle, Name, Avatar, Follower stats)
+  const handleUpdateOfficialAccount = async (
+    account: InstagramAccount,
+    fields: {
+      username: string;
+      fullName: string;
+      avatarUrl?: string;
+      followers?: number;
+      following?: number;
+      postsCount?: number;
+    }
+  ) => {
+    const cleanUsername = fields.username
+      .trim()
+      .replace(/^@/, '')
+      .toLowerCase();
+    const resp = await fetch('/api/meta/account/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountId: account.id,
+        encryptedSession: account.encryptedSession,
+        username: cleanUsername,
+        fullName: fields.fullName,
+        avatarUrl: fields.avatarUrl,
+        followers: fields.followers,
+        following: fields.following,
+        postsCount: fields.postsCount,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data.error || 'Failed to update account details');
+    }
+
+    const updatedUsername = data.username || cleanUsername;
+    const updatedFullName =
+      data.fullName || fields.fullName || `@${updatedUsername}`;
+    const updatedAvatar =
+      fields.avatarUrl && fields.avatarUrl.trim().startsWith('http')
+        ? fields.avatarUrl.trim()
+        : account.avatarUrl;
+    const updatedFollowers =
+      fields.followers !== undefined
+        ? Number(fields.followers)
+        : account.followers;
+    const updatedFollowing =
+      fields.following !== undefined
+        ? Number(fields.following)
+        : account.following;
+    const updatedPosts =
+      fields.postsCount !== undefined
+        ? Number(fields.postsCount)
+        : account.postsCount;
+    const updatedEncryptedSession =
+      data.encryptedSession || account.encryptedSession;
+    const nowIso = new Date().toISOString();
+
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, 'accounts', account.id), {
+          username: updatedUsername,
+          fullName: updatedFullName,
+          avatarUrl: updatedAvatar,
+          followers: updatedFollowers,
+          following: updatedFollowing,
+          postsCount: updatedPosts,
+          encryptedSession: updatedEncryptedSession,
+          lastSyncAt: nowIso,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(
+          err,
+          OperationType.UPDATE,
+          `accounts/${account.id}`
+        );
+      }
+    } else {
+      setAccounts((prev) =>
+        prev.map((a) =>
+          a.id === account.id
+            ? {
+                ...a,
+                username: updatedUsername,
+                fullName: updatedFullName,
+                avatarUrl: updatedAvatar,
+                followers: updatedFollowers,
+                following: updatedFollowing,
+                postsCount: updatedPosts,
+                encryptedSession: updatedEncryptedSession,
+                lastSyncAt: nowIso,
+              }
+            : a
+        )
+      );
+    }
+
+    await appendLog({
+      accountId: account.id,
+      accountUsername: updatedUsername,
+      category: 'session_vault',
+      severity: 'info',
+      message: `Updated account details for @${updatedUsername} (${updatedFullName}).`,
+      metadata: `Followers: ${updatedFollowers} · Posts: ${updatedPosts}`,
+    });
+  };
+
   // Delete Account & Encrypted Token
   const handleDeleteAccount = async (account: InstagramAccount) => {
     if (currentUser) {
@@ -609,6 +804,10 @@ export default function App() {
           const nextBudget = Math.max(0, acc.rateLimitRemaining - 1);
           const nowIso = new Date().toISOString();
           const prof = data.profile || {};
+          const updatedUsername =
+            prof.username && !prof.username.startsWith('ig_')
+              ? prof.username
+              : acc.username;
           const updatedFullName = (prof.fullName || acc.fullName).slice(
             0,
             120
@@ -633,6 +832,7 @@ export default function App() {
           if (currentUser) {
             try {
               await updateDoc(doc(db, 'accounts', acc.id), {
+                username: updatedUsername,
                 fullName: updatedFullName,
                 avatarUrl: updatedAvatar,
                 followers: updatedFollowers,
@@ -654,6 +854,7 @@ export default function App() {
                 a.id === acc.id
                   ? {
                       ...a,
+                      username: updatedUsername,
                       fullName: updatedFullName,
                       avatarUrl: updatedAvatar,
                       followers: updatedFollowers,
@@ -1279,6 +1480,8 @@ export default function App() {
                 await handleDispatchOperation(ids, op, target);
                 setActiveTab('queue');
               }}
+              onSyncProfile={handleSyncOfficialProfile}
+              onUpdateAccount={handleUpdateOfficialAccount}
               onDeleteAccount={handleDeleteAccount}
             />
           )}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  Edit2,
   ExternalLink,
   KeyRound,
   Lock,
@@ -9,7 +10,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   AccountStatus,
@@ -44,6 +47,18 @@ interface AccountFleetPanelProps {
     operationType: TaskOperationType,
     targetHandle: string
   ) => Promise<void>;
+  onSyncProfile?: (account: InstagramAccount) => Promise<void>;
+  onUpdateAccount?: (
+    account: InstagramAccount,
+    fields: {
+      username: string;
+      fullName: string;
+      avatarUrl?: string;
+      followers?: number;
+      following?: number;
+      postsCount?: number;
+    }
+  ) => Promise<void>;
   onDeleteAccount: (account: InstagramAccount) => Promise<void>;
 }
 
@@ -58,6 +73,8 @@ export const AccountFleetPanel: React.FC<AccountFleetPanelProps> = ({
   onOpenMetaStudio,
   onInspectSession,
   onDispatchOperation,
+  onSyncProfile,
+  onUpdateAccount,
   onDeleteAccount,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -75,6 +92,97 @@ export const AccountFleetPanel: React.FC<AccountFleetPanelProps> = ({
     useState<TaskOperationType>('sync_profile');
   const [bulkTargetHandle, setBulkTargetHandle] = useState('');
   const [isDispatchingBulk, setIsDispatchingBulk] = useState(false);
+
+  // Edit Account Details State
+  const [editingAccount, setEditingAccount] = useState<InstagramAccount | null>(null);
+  const [editUsername, setEditUsername] = useState('');
+  const [editFullName, setEditFullName] = useState('');
+  const [editAvatarUrl, setEditAvatarUrl] = useState('');
+  const [editFollowers, setEditFollowers] = useState<number>(0);
+  const [editFollowing, setEditFollowing] = useState<number>(0);
+  const [editPostsCount, setEditPostsCount] = useState<number>(0);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  // Quick Sync State & Toast
+  const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null);
+  const [fleetNotification, setFleetNotification] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const handleOpenEditModal = (acc: InstagramAccount) => {
+    setEditingAccount(acc);
+    setEditUsername(acc.username.startsWith('ig_') ? '' : acc.username);
+    setEditFullName(
+      acc.fullName.startsWith('Instagram Account (') ? '' : acc.fullName
+    );
+    setEditAvatarUrl(acc.avatarUrl || '');
+    setEditFollowers(acc.followers || 0);
+    setEditFollowing(acc.following || 0);
+    setEditPostsCount(acc.postsCount || 0);
+    setEditError('');
+  };
+
+  const handleSaveEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAccount) return;
+    const cleanUname = editUsername.trim().replace(/^@/, '').toLowerCase();
+    if (!cleanUname) {
+      setEditError('Enter a valid Instagram username handle (without @).');
+      return;
+    }
+    setIsSavingEdit(true);
+    setEditError('');
+    try {
+      if (onUpdateAccount) {
+        await onUpdateAccount(editingAccount, {
+          username: cleanUname,
+          fullName: editFullName.trim() || `@${cleanUname}`,
+          avatarUrl: editAvatarUrl.trim(),
+          followers: editFollowers,
+          following: editFollowing,
+          postsCount: editPostsCount,
+        });
+      }
+      setFleetNotification({
+        type: 'success',
+        message: `Updated account details for @${cleanUname}.`,
+      });
+      setTimeout(() => setFleetNotification(null), 4000);
+      setEditingAccount(null);
+    } catch (err: unknown) {
+      setEditError(
+        err instanceof Error ? err.message : 'Failed to save account details'
+      );
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleQuickSync = async (acc: InstagramAccount) => {
+    setSyncingAccountId(acc.id);
+    try {
+      if (onSyncProfile) {
+        await onSyncProfile(acc);
+      } else {
+        await onDispatchOperation([acc.id], 'sync_profile', `@${acc.username}`);
+      }
+      setFleetNotification({
+        type: 'success',
+        message: `Synced @${acc.username} with Meta Graph API.`,
+      });
+      setTimeout(() => setFleetNotification(null), 4000);
+    } catch (err: unknown) {
+      setFleetNotification({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Profile sync failed',
+      });
+      setTimeout(() => setFleetNotification(null), 5000);
+    } finally {
+      setSyncingAccountId(null);
+    }
+  };
 
   const filteredAccounts = accounts.filter((acc) => {
     const matchesSearch =
@@ -510,11 +618,33 @@ export const AccountFleetPanel: React.FC<AccountFleetPanelProps> = ({
                             className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 truncate">
-                              @{acc.username}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-slate-900 truncate">
+                                @{acc.username}
+                              </span>
+                              {acc.username.startsWith('ig_') ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(acc)}
+                                  className="text-[10px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded transition-colors inline-flex items-center gap-1 shrink-0"
+                                  title="Meta returned fallback ID. Click to set your real username handle"
+                                >
+                                  <Sparkles className="w-2.5 h-2.5 text-amber-600" />
+                                  <span>Set Handle</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(acc)}
+                                  className="text-slate-400 hover:text-slate-700 p-0.5 rounded transition-colors"
+                                  title="Edit handle and profile details"
+                                >
+                                  <Edit2 className="w-3 h-3" />
+                                </button>
+                              )}
                             </div>
-                            <div className="text-slate-500 text-[11px] truncate">
-                              {acc.fullName}
+                            <div className="text-slate-500 text-[11px] truncate flex items-center gap-1">
+                              <span>{acc.fullName}</span>
                             </div>
                           </div>
                         </div>
@@ -630,18 +760,29 @@ export const AccountFleetPanel: React.FC<AccountFleetPanelProps> = ({
 
                           <button
                             type="button"
-                            aria-label={`Sync Official Graph API profile for @${acc.username}`}
-                            onClick={() =>
-                              onDispatchOperation(
-                                [acc.id],
-                                'sync_profile',
-                                `@${acc.username}`
-                              )
-                            }
-                            title="Sync Official Profile & Metrics"
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                            aria-label={`Edit account details for @${acc.username}`}
+                            onClick={() => handleOpenEditModal(acc)}
+                            title="Edit Account Handle, Name & Profile Metrics"
+                            className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-md transition-colors"
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-label={`Sync Official Graph API profile for @${acc.username}`}
+                            onClick={() => handleQuickSync(acc)}
+                            disabled={syncingAccountId === acc.id}
+                            title="Sync Profile & Metrics directly with Meta Graph API"
+                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                syncingAccountId === acc.id
+                                  ? 'animate-spin text-blue-600'
+                                  : ''
+                              }`}
+                            />
                           </button>
 
                           <button
@@ -663,6 +804,215 @@ export const AccountFleetPanel: React.FC<AccountFleetPanelProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Floating Notification Banner */}
+      {fleetNotification && (
+        <div
+          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-lg border shadow-lg text-xs font-medium flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200 ${
+            fleetNotification.type === 'success'
+              ? 'bg-emerald-900 text-white border-emerald-700'
+              : 'bg-red-900 text-white border-red-700'
+          }`}
+        >
+          {fleetNotification.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+          )}
+          <span>{fleetNotification.message}</span>
+        </div>
+      )}
+
+      {/* Edit Official Account Details Modal */}
+      {editingAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
+              <div>
+                <h3 className="font-semibold text-slate-900 text-base flex items-center gap-2">
+                  <Edit2 className="w-4 h-4 text-blue-600" />
+                  <span>Edit Account Details</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Official Meta Account · IG User ID:{' '}
+                  <span className="font-mono font-medium text-slate-700">
+                    {editingAccount.igUserId || editingAccount.id}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingAccount(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-md transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveEditSubmit}
+              className="p-6 space-y-4 overflow-y-auto"
+            >
+              {editingAccount.username.startsWith('ig_') && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 leading-relaxed">
+                  <div className="font-semibold flex items-center gap-1.5 mb-1">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Personalize Fallback Handle</span>
+                  </div>
+                  Meta returned a fallback user ID during OAuth because your
+                  app is in Development mode or has restricted App Review. You
+                  can enter your real Instagram handle and brand name below.
+                </div>
+              )}
+
+              {editError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                  {editError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Instagram Handle / Username *
+                </label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-mono text-sm">
+                    @
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={editUsername}
+                    onChange={(e) =>
+                      setEditUsername(
+                        e.target.value.replace(/[^a-zA-Z0-9_.]/g, '')
+                      )
+                    }
+                    placeholder="your_real_username"
+                    className="w-full pl-7 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all font-mono"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Your Instagram handle without the @ symbol.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Full Display Name / Brand
+                </label>
+                <input
+                  type="text"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  placeholder="e.g. HTK Network Official"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Avatar / Profile Picture URL
+                </label>
+                <input
+                  type="url"
+                  value={editAvatarUrl}
+                  onChange={(e) => setEditAvatarUrl(e.target.value)}
+                  placeholder="https://... (Optional)"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Followers
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editFollowers}
+                    onChange={(e) =>
+                      setEditFollowers(Math.max(0, parseInt(e.target.value) || 0))
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Following
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editFollowing}
+                    onChange={(e) =>
+                      setEditFollowing(Math.max(0, parseInt(e.target.value) || 0))
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Posts Count
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editPostsCount}
+                    onChange={(e) =>
+                      setEditPostsCount(
+                        Math.max(0, parseInt(e.target.value) || 0)
+                      )
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => handleQuickSync(editingAccount)}
+                  disabled={syncingAccountId === editingAccount.id}
+                  className="text-xs text-blue-700 hover:text-blue-800 font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      syncingAccountId === editingAccount.id ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>Re-query Meta API</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingAccount(null)}
+                    className="px-3.5 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingEdit}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 shadow-sm"
+                  >
+                    {isSavingEdit ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Saving...</span>
+                      </>
+                    ) : (
+                      <span>Save Account Details</span>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
