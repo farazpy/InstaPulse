@@ -39,3 +39,12 @@ test('Dirty Dozen 9, 10, 11, 12: Enforces terminal task locking, query enforcer 
   assert.ok(rulesText.includes("data.authProvider == 'official_meta'"));
   assert.ok(rulesText.includes("data.oauthFlow == 'instagram_login' || data.oauthFlow == 'facebook_login'"));
 });
+
+test('ScheduledPost Rules: Enforces isValidScheduledPost, parent account ownership, and terminal published lock', () => {
+  assert.ok(rulesText.includes('function isValidScheduledPost(data)'));
+  assert.ok(rulesText.includes('match /scheduledPosts/{postId}'));
+  assert.ok(rulesText.includes("existing().status != 'published'"));
+  assert.ok(rulesText.includes('data.caption.size() <= 2200'));
+  assert.ok(rulesText.includes('data.postsPerDay >= 1 && data.postsPerDay <= 10'));
+});
+

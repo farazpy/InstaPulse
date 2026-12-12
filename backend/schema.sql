@@ -107,3 +107,31 @@ CREATE TABLE IF NOT EXISTS activity_logs (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_owner_created (owner_id, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS scheduled_posts (
+    id VARCHAR(128) PRIMARY KEY,
+    owner_id VARCHAR(128) NOT NULL,
+    account_id VARCHAR(128) NOT NULL,
+    account_username VARCHAR(64) NOT NULL,
+    media_url VARCHAR(2000) NOT NULL,
+    storage_message_id VARCHAR(64) NOT NULL DEFAULT '',
+    caption TEXT NOT NULL,
+    hashtags VARCHAR(1000) NOT NULL DEFAULT '',
+    brand_tone VARCHAR(256) NOT NULL DEFAULT '',
+    scheduled_for_utc DATETIME NOT NULL,
+    local_slot_label VARCHAR(128) NOT NULL DEFAULT '',
+    timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    slot_index TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    posts_per_day TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    status ENUM('scheduled', 'publishing', 'published', 'failed', 'paused') NOT NULL DEFAULT 'scheduled',
+    published_media_id VARCHAR(128) NOT NULL DEFAULT '',
+    error_message VARCHAR(512) NOT NULL DEFAULT '',
+    retry_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_scheduled_account FOREIGN KEY (account_id)
+        REFERENCES instagram_accounts(id) ON DELETE CASCADE,
+    INDEX idx_due_schedule (status, scheduled_for_utc),
+    INDEX idx_owner_schedule (owner_id, scheduled_for_utc)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

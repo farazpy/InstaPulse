@@ -203,3 +203,48 @@ export interface WebhookEventRecord {
   automationActionTaken?: string;
   rawPayload: Record<string, unknown>;
 }
+
+export type ScheduledPostStatus =
+  | 'scheduled'
+  | 'publishing'
+  | 'published'
+  | 'failed'
+  | 'paused';
+
+export interface ScheduledFeedPost {
+  id: string;
+  ownerId: string;
+  accountId: string;
+  accountUsername: string;
+  mediaUrl: string;
+  storageMessageId: string;
+  caption: string;
+  hashtags: string;
+  brandTone: string;
+  scheduledForUtc: string;
+  localSlotLabel: string;
+  timezone: string;
+  slotIndex: number;
+  postsPerDay: number;
+  status: ScheduledPostStatus;
+  publishedMediaId: string;
+  errorMessage: string;
+  retryCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+  publishedAt?: string;
+}
+
+export interface BulkUploadDraftItem {
+  id: string;
+  fileName: string;
+  mediaUrl: string;
+  storageMessageId: string;
+  fileSize: number;
+  caption: string;
+  hashtags: string;
+  brandTone: string;
+  captionStatus: 'idle' | 'generating' | 'ready' | 'error';
+  captionError?: string;
+}
+

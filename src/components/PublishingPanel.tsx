@@ -9,9 +9,11 @@ import {
 } from 'lucide-react';
 import { InstagramAccount, OfficialMediaItem } from '../types';
 import { resolveAccountCapabilities } from '../utils/accountEngine';
+import { BulkSchedulerPanel } from './BulkSchedulerPanel';
 
 interface PublishingPanelProps {
   activeAccount: InstagramAccount | null;
+  ownerUid: string | null;
   onLogEvent: (params: {
     accountId: string;
     accountUsername: string;
@@ -26,10 +28,12 @@ interface PublishingPanelProps {
 
 export const PublishingPanel: React.FC<PublishingPanelProps> = ({
   activeAccount,
+  ownerUid,
   onLogEvent,
   onConnectOAuth,
   onOpenCommentsForMedia,
 }) => {
+  const [studioMode, setStudioMode] = useState<'single' | 'bulk'>('bulk');
   const [mediaType, setMediaType] = useState<'IMAGE' | 'REELS' | 'VIDEO' | 'CAROUSEL'>('IMAGE');
   const [mediaUrlInput, setMediaUrlInput] = useState('');
   const [carouselUrlsText, setCarouselUrlsText] = useState('');
@@ -146,12 +150,48 @@ export const PublishingPanel: React.FC<PublishingPanelProps> = ({
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Left: Publish Media Container Composer */}
-      <form
-        onSubmit={handlePublishMedia}
-        className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4 h-fit"
-      >
+    <div className="space-y-6">
+      {/* Publishing Workspace Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
+          <button
+            type="button"
+            onClick={() => setStudioMode('bulk')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              studioMode === 'bulk'
+                ? 'bg-white text-slate-900'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Bulk AI Auto-Scheduler
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudioMode('single')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              studioMode === 'single'
+                ? 'bg-white text-slate-900'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Single Post & Media Library
+          </button>
+        </div>
+      </div>
+
+      {studioMode === 'bulk' ? (
+        <BulkSchedulerPanel
+          activeAccount={activeAccount}
+          ownerUid={ownerUid}
+          onLogEvent={onLogEvent}
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left: Publish Media Container Composer */}
+          <form
+            onSubmit={handlePublishMedia}
+            className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4 h-fit"
+          >
         <div className="border-b border-slate-200 pb-4">
           <h2 className="text-sm font-semibold text-slate-900">
             Publish Post or Reel
@@ -390,6 +430,8 @@ export const PublishingPanel: React.FC<PublishingPanelProps> = ({
           </div>
         )}
       </div>
+    </div>
+      )}
     </div>
   );
 };

@@ -291,6 +291,128 @@
         "metadata",
         "createdAt"
       ]
+    },
+    "ScheduledPost": {
+      "title": "ScheduledPost",
+      "description": "A scheduled Instagram feed post hosted on TeleCloud storage with AI-generated caption and daily slot auto-publish target timestamp.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Target Account document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUsername": {
+          "type": "string",
+          "description": "Target Instagram username.",
+          "maxLength": 64
+        },
+        "mediaUrl": {
+          "type": "string",
+          "description": "Public HTTPS direct link (TeleCloud or external HTTPS URL).",
+          "maxLength": 2000
+        },
+        "storageMessageId": {
+          "type": "string",
+          "description": "Optional TeleCloud message ID reference.",
+          "maxLength": 64
+        },
+        "caption": {
+          "type": "string",
+          "description": "Instagram feed caption text (max 2200 chars).",
+          "maxLength": 2200
+        },
+        "hashtags": {
+          "type": "string",
+          "description": "Formatted hashtag string appended or paired with caption.",
+          "maxLength": 1000
+        },
+        "brandTone": {
+          "type": "string",
+          "description": "Brand voice / prompt tone used for AI captioning.",
+          "maxLength": 256
+        },
+        "scheduledForUtc": {
+          "type": "string",
+          "description": "Target UTC ISO-8601 publish timestamp.",
+          "maxLength": 64
+        },
+        "localSlotLabel": {
+          "type": "string",
+          "description": "Human-readable local schedule slot label.",
+          "maxLength": 128
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone identifier (e.g. Asia/Kolkata).",
+          "maxLength": 64
+        },
+        "slotIndex": {
+          "type": "number",
+          "description": "Daily slot index (1-10)."
+        },
+        "postsPerDay": {
+          "type": "number",
+          "description": "Configured posts per day cadence (1-10)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Scheduled publishing lifecycle state.",
+          "enum": ["scheduled", "publishing", "published", "failed", "paused"]
+        },
+        "publishedMediaId": {
+          "type": "string",
+          "description": "Published Official Meta Instagram Media ID.",
+          "maxLength": 128
+        },
+        "errorMessage": {
+          "type": "string",
+          "description": "Failure or retry details if publish errored.",
+          "maxLength": 512
+        },
+        "retryCount": {
+          "type": "number",
+          "description": "Automatic retry count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "accountId",
+        "accountUsername",
+        "mediaUrl",
+        "storageMessageId",
+        "caption",
+        "hashtags",
+        "brandTone",
+        "scheduledForUtc",
+        "localSlotLabel",
+        "timezone",
+        "slotIndex",
+        "postsPerDay",
+        "status",
+        "publishedMediaId",
+        "errorMessage",
+        "retryCount",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -305,6 +427,10 @@
     "/logs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },
       "description": "Audit trail and real-time activity logs for account operations."
+    },
+    "/scheduledPosts/{postId}": {
+      "schema": { "$ref": "#/entities/ScheduledPost" },
+      "description": "Bulk uploaded feed posts scheduled across daily time slots."
     }
   }
 }

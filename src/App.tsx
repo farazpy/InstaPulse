@@ -1612,6 +1612,7 @@ export default function App() {
             {activeSection === 'publishing' && (
               <PublishingPanel
                 activeAccount={activeWorkspaceAccount}
+                ownerUid={currentUser?.uid || null}
                 onLogEvent={appendLog}
                 onConnectOAuth={() => handleConnectWithOAuth('instagram_login')}
                 onOpenCommentsForMedia={(mediaId) => {

@@ -68,6 +68,14 @@ META_FB_APP_ID=your_facebook_app_id
 META_FB_APP_SECRET=your_facebook_app_secret
 META_WEBHOOK_VERIFY_TOKEN=instapulse_meta_verify_2026
 
+# TeleCloud Storage API & GenAI Captions
+TELECLOUD_UPLOAD_URL=https://s3.htknetwork.in/api/v1/upload
+TELECLOUD_API_KEY=your_telecloud_api_key
+TELECLOUD_WORKSPACE_ID=42
+GENAI_API_URL=https://genai.htknetwork.in/v1/chat/completions
+GENAI_API_KEY=your_genai_api_key
+GENAI_MODEL=auto:fast
+
 # Optional MySQL connection for session archiving
 # MYSQL_DSN=mysql+aiomysql://user:password@localhost:3306/instapulse
 ```

@@ -24,6 +24,14 @@ module.exports = {
         SESSION_VAULT_KEY:
           process.env.SESSION_VAULT_KEY || 'instapulse-production-vault-key-2026',
         APP_URL: process.env.APP_URL || 'http://localhost:3003',
+        TELECLOUD_UPLOAD_URL:
+          process.env.TELECLOUD_UPLOAD_URL || 'https://s3.htknetwork.in/api/v1/upload',
+        TELECLOUD_API_KEY: process.env.TELECLOUD_API_KEY || '',
+        TELECLOUD_WORKSPACE_ID: process.env.TELECLOUD_WORKSPACE_ID || '42',
+        GENAI_API_URL:
+          process.env.GENAI_API_URL || 'https://genai.htknetwork.in/v1/chat/completions',
+        GENAI_API_KEY: process.env.GENAI_API_KEY || '',
+        GENAI_MODEL: process.env.GENAI_MODEL || 'auto:fast',
       },
     },
   ],

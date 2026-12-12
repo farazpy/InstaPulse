@@ -158,6 +158,49 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    // ScheduledPost Validation Blueprint
+    function isValidScheduledPost(data) {
+      return data.keys().hasAll([
+        'ownerId', 'accountId', 'accountUsername', 'mediaUrl', 'storageMessageId',
+        'caption', 'hashtags', 'brandTone', 'scheduledForUtc', 'localSlotLabel',
+        'timezone', 'slotIndex', 'postsPerDay', 'status', 'publishedMediaId',
+        'errorMessage', 'retryCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'accountId', 'accountUsername', 'mediaUrl', 'storageMessageId',
+        'caption', 'hashtags', 'brandTone', 'scheduledForUtc', 'localSlotLabel',
+        'timezone', 'slotIndex', 'postsPerDay', 'status', 'publishedMediaId',
+        'errorMessage', 'retryCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      data.ownerId == request.auth.uid &&
+      isValidId(data.accountId) &&
+      data.accountUsername is string && data.accountUsername.size() >= 1 && data.accountUsername.size() <= 64 &&
+      data.mediaUrl is string && data.mediaUrl.size() >= 8 && data.mediaUrl.size() <= 2000 &&
+      data.storageMessageId is string && data.storageMessageId.size() <= 64 &&
+      data.caption is string && data.caption.size() <= 2200 &&
+      data.hashtags is string && data.hashtags.size() <= 1000 &&
+      data.brandTone is string && data.brandTone.size() <= 256 &&
+      data.scheduledForUtc is string && data.scheduledForUtc.size() >= 10 && data.scheduledForUtc.size() <= 64 &&
+      data.localSlotLabel is string && data.localSlotLabel.size() <= 128 &&
+      data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64 &&
+      data.slotIndex is number && data.slotIndex >= 1 && data.slotIndex <= 10 &&
+      data.postsPerDay is number && data.postsPerDay >= 1 && data.postsPerDay <= 10 &&
+      data.status is string && data.status.size() <= 32 &&
+      (
+        data.status == 'scheduled' ||
+        data.status == 'publishing' ||
+        data.status == 'published' ||
+        data.status == 'failed' ||
+        data.status == 'paused'
+      ) &&
+      data.publishedMediaId is string && data.publishedMediaId.size() <= 128 &&
+      data.errorMessage is string && data.errorMessage.size() <= 512 &&
+      data.retryCount is number && data.retryCount >= 0 && data.retryCount <= 10 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // Collection: /accounts/{accountId}
     match /accounts/{accountId} {
       allow get: if isSignedIn() && isValidId(accountId) && existing().ownerId == request.auth.uid;
@@ -227,6 +270,35 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: /scheduledPosts/{postId}
+    match /scheduledPosts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(postId) && isValidScheduledPost(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/accounts/$(incoming().accountId)) &&
+        get(/databases/$(database)/documents/accounts/$(incoming().accountId)).data.ownerId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(postId) && isValidScheduledPost(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().accountId == existing().accountId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status != 'published' &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'caption', 'hashtags', 'brandTone', 'scheduledForUtc',
+            'localSlotLabel', 'timezone', 'slotIndex', 'postsPerDay',
+            'status', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'publishedMediaId', 'errorMessage', 'retryCount', 'updatedAt'
+          ])
+        );
+      allow delete: if isSignedIn() && isValidId(postId) && existing().ownerId == request.auth.uid;
     }
   }
 }

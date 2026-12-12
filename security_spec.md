@@ -2,10 +2,10 @@
 
 ## 1. Data Invariants
 
-1. **Ownership & Identity Integrity**: Every document in `/accounts/{accountId}`, `/tasks/{taskId}`, and `/logs/{logId}` MUST carry an `ownerId` strictly matching `request.auth.uid`, and the caller MUST have a verified email (`request.auth.token.email_verified == true`).
-2. **Relational Consistency (Global Consistency Invariant)**: A task in `/tasks/{taskId}` cannot be created unless the referenced `/accounts/{incoming().accountId}` exists and its `ownerId` matches `request.auth.uid`.
-3. **Strict Schema & Key Allowlisting**: Every `create` and `update` must pass `isValidAccount`, `isValidTask`, or `isValidLog`, enforcing exact key allowlists (`hasAll` and `hasOnly`), string length caps, numeric boundaries, and enum membership.
-4. **Immutability & Temporal Integrity**: `ownerId` and `createdAt` are immutable across updates. `createdAt` on creation and `updatedAt` on creation/update must equal `request.time`. Activity logs (`/logs/{logId}`) are append-only (`update: if false`).
+1. **Ownership & Identity Integrity**: Every document in `/accounts/{accountId}`, `/tasks/{taskId}`, `/logs/{logId}`, and `/scheduledPosts/{postId}` MUST carry an `ownerId` strictly matching `request.auth.uid`, and the caller MUST have a verified email (`request.auth.token.email_verified == true`).
+2. **Relational Consistency (Global Consistency Invariant)**: A task in `/tasks/{taskId}` or a scheduled post in `/scheduledPosts/{postId}` cannot be created unless the referenced `/accounts/{incoming().accountId}` exists and its `ownerId` matches `request.auth.uid`.
+3. **Strict Schema & Key Allowlisting**: Every `create` and `update` must pass `isValidAccount`, `isValidTask`, `isValidLog`, or `isValidScheduledPost`, enforcing exact key allowlists (`hasAll` and `hasOnly`), string length caps, numeric boundaries, and enum membership.
+4. **Immutability & Temporal Integrity**: `ownerId` and `createdAt` are immutable across updates. `createdAt` on creation and `updatedAt` on creation/update must equal `request.time`. Activity logs (`/logs/{logId}`) are append-only (`update: if false`), and published posts (`status == 'published'`) are terminal-locked against client edits.
 5. **Query Enforcer**: All `list` operations explicitly verify `resource.data.ownerId == request.auth.uid`.
 
 ## 2. The "Dirty Dozen" Payloads
