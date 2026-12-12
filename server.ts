@@ -119,15 +119,15 @@ let bootstrapPromise: Promise<void> | null = null;
 
 function ensureSystemPythonPackages(): void {
   try {
-    execSync('python3 -c "import fastapi, uvicorn, cryptography, httpx, pydantic"', {
+    execSync('python3 -c "import fastapi, uvicorn, cryptography, httpx, pydantic, aiomysql, pymysql"', {
       stdio: 'ignore',
     });
   } catch {
     console.log(
-      '[meta-engine-bootstrap] Installing FastAPI & cryptography into system python3...'
+      '[meta-engine-bootstrap] Installing FastAPI, cryptography & MySQL drivers into system python3...'
     );
     execSync(
-      ' (test -x /root/.local/bin/uv || curl -LsSf https://astral.sh/uv/install.sh | sh) && /root/.local/bin/uv pip install --system --break-system-packages "fastapi<0.120" uvicorn cryptography pydantic httpx pillow',
+      ' (test -x /root/.local/bin/uv || curl -LsSf https://astral.sh/uv/install.sh | sh) && /root/.local/bin/uv pip install --system --break-system-packages "fastapi<0.120" uvicorn cryptography pydantic httpx pillow aiomysql pymysql',
       { stdio: 'inherit' }
     );
   }

@@ -18,32 +18,35 @@ export const PythonArchitecturePanel: React.FC = () => {
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const mysqlSchemaCode = `-- backend/schema.sql (MySQL 8.0+ Schema — Dual Official Meta OAuth 2.0)
+  const mysqlSchemaCode = `-- backend/schema.sql (Normalized 9-Table MySQL 8.0+ Schema)
 CREATE TABLE IF NOT EXISTS instagram_accounts (
     id VARCHAR(128) PRIMARY KEY,
-    owner_id VARCHAR(128) NOT NULL,
+    owner_id VARCHAR(128) NOT NULL DEFAULT 'default',
     username VARCHAR(64) NOT NULL,
-    full_name VARCHAR(120) NOT NULL DEFAULT '',
-    avatar_url VARCHAR(512) NOT NULL DEFAULT '',
-    followers INT UNSIGNED NOT NULL DEFAULT 0,
-    following INT UNSIGNED NOT NULL DEFAULT 0,
-    posts_count INT UNSIGNED NOT NULL DEFAULT 0,
-    status ENUM('authorized','session_expired','rate_limited') NOT NULL DEFAULT 'authorized',
-    auth_provider VARCHAR(32) NOT NULL DEFAULT 'official_meta',
-    oauth_flow ENUM('instagram_login','facebook_login') NOT NULL DEFAULT 'instagram_login',
     ig_user_id VARCHAR(128) NOT NULL DEFAULT '',
     fb_page_id VARCHAR(128) NOT NULL DEFAULT '',
-    account_type VARCHAR(64) NOT NULL DEFAULT 'BUSINESS',
+    oauth_flow ENUM('instagram_login','facebook_login') NOT NULL DEFAULT 'instagram_login',
     granted_scopes VARCHAR(1024) NOT NULL DEFAULT '',
-    encrypted_session TEXT NOT NULL,
-    session_valid_until DATETIME NOT NULL,
-    concurrency_limit TINYINT UNSIGNED NOT NULL DEFAULT 4,
-    rate_limit_remaining SMALLINT UNSIGNED NOT NULL DEFAULT 200,
-    last_sync_at DATETIME NOT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    encrypted_session MEDIUMTEXT NOT NULL,
+    session_valid_until DATETIME(3) NOT NULL,
+    INDEX idx_accounts_owner (owner_id),
     UNIQUE KEY uq_owner_username (owner_id, username)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    id VARCHAR(128) PRIMARY KEY,
+    account_id VARCHAR(128) NOT NULL,
+    token_fingerprint CHAR(64) NOT NULL DEFAULT '',
+    encrypted_access_token MEDIUMTEXT NOT NULL,
+    encrypted_session_envelope MEDIUMTEXT NOT NULL,
+    expires_at DATETIME(3) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT fk_oauth_tokens_account FOREIGN KEY (account_id)
+      REFERENCES instagram_accounts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Also includes: meta_oauth_configs, scheduled_posts, published_posts,
+-- account_tasks, meta_automation_rules, webhook_events, activity_logs`;
 
   const fastapiEngineCode = `# backend/main.py (FastAPI + Dual Meta Graph API Hosts: graph.instagram.com & graph.facebook.com)
 import httpx

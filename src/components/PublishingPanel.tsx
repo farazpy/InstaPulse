@@ -92,11 +92,15 @@ export const PublishingPanel: React.FC<PublishingPanelProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ownerId: ownerUid || 'default',
+          accountId: activeAccount.id,
+          accountUsername: activeAccount.username,
           encryptedSession: activeAccount.encryptedSession,
           mediaType,
           mediaUrl: mediaUrlInput.trim(),
           carouselUrls,
           caption: captionInput.trim(),
+          source: 'immediate',
         }),
       });
       const data = await resp.json();

@@ -16,14 +16,6 @@ import {
   Upload,
 } from 'lucide-react';
 import {
-  doc,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-} from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import {
   BulkUploadDraftItem,
   InstagramAccount,
   ScheduledFeedPost,
@@ -425,7 +417,7 @@ export const BulkSchedulerPanel: React.FC<BulkSchedulerPanelProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ownerId: ownerUid || 'local_preview',
+          ownerId: ownerUid || 'default',
           accountId: activeAccount.id,
           accountUsername: activeAccount.username,
           encryptedSession: activeAccount.encryptedSession,
@@ -436,37 +428,6 @@ export const BulkSchedulerPanel: React.FC<BulkSchedulerPanelProps> = ({
       if (!resp.ok) throw new Error(data.error || 'Failed to schedule batch');
 
       const created: ScheduledFeedPost[] = data.scheduled || [];
-
-      // Mirror scheduled posts cleanly into Firestore when authenticated
-      if (ownerUid) {
-        for (const p of created) {
-          try {
-            await setDoc(doc(db, 'scheduledPosts', p.id), {
-              ownerId: ownerUid,
-              accountId: p.accountId,
-              accountUsername: p.accountUsername,
-              mediaUrl: p.mediaUrl,
-              storageMessageId: p.storageMessageId || '',
-              caption: p.caption,
-              hashtags: p.hashtags || '',
-              brandTone: p.brandTone || '',
-              scheduledForUtc: p.scheduledForUtc,
-              localSlotLabel: p.localSlotLabel,
-              timezone: p.timezone,
-              slotIndex: p.slotIndex,
-              postsPerDay: p.postsPerDay,
-              status: p.status,
-              publishedMediaId: '',
-              errorMessage: '',
-              retryCount: 0,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } catch (err) {
-            handleFirestoreError(err, OperationType.CREATE, `scheduledPosts/${p.id}`);
-          }
-        }
-      }
 
       await onLogEvent({
         accountId: activeAccount.id,
@@ -502,17 +463,6 @@ export const BulkSchedulerPanel: React.FC<BulkSchedulerPanelProps> = ({
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Failed to update scheduled post');
-      if (ownerUid) {
-        try {
-          await updateDoc(doc(db, 'scheduledPosts', post.id), {
-            status: nextStatus,
-            errorMessage: '',
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // ignore if doc wasn't synced earlier
-        }
-      }
       await fetchScheduledQueue(true);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Update failed');
@@ -532,20 +482,6 @@ export const BulkSchedulerPanel: React.FC<BulkSchedulerPanelProps> = ({
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Publish now failed');
       const updated: ScheduledFeedPost = data.post;
-
-      if (ownerUid && updated) {
-        try {
-          await updateDoc(doc(db, 'scheduledPosts', post.id), {
-            status: updated.status,
-            publishedMediaId: updated.publishedMediaId || '',
-            errorMessage: updated.errorMessage || '',
-            retryCount: updated.retryCount || 0,
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // ignore
-        }
-      }
 
       await fetchScheduledQueue(true);
       if (updated?.status === 'published') {
@@ -575,17 +511,6 @@ export const BulkSchedulerPanel: React.FC<BulkSchedulerPanelProps> = ({
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Failed to save post edits');
 
-      if (ownerUid) {
-        try {
-          await updateDoc(doc(db, 'scheduledPosts', post.id), {
-            caption: editQueueCaption.trim().slice(0, 2200),
-            hashtags: editQueueHashtags.trim().slice(0, 1000),
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // ignore
-        }
-      }
       setEditingQueuePostId(null);
       await fetchScheduledQueue(true);
       setActionMsg('Updated scheduled post caption.');
@@ -600,13 +525,6 @@ export const BulkSchedulerPanel: React.FC<BulkSchedulerPanelProps> = ({
     setBusyPostId(postId);
     try {
       await fetch(`/api/meta/schedule/${postId}`, { method: 'DELETE' });
-      if (ownerUid) {
-        try {
-          await deleteDoc(doc(db, 'scheduledPosts', postId));
-        } catch {
-          // ignore
-        }
-      }
       await fetchScheduledQueue(true);
     } finally {
       setBusyPostId(null);

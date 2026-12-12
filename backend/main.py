@@ -21,6 +21,11 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel
 
+try:
+    from db import MySQLStore
+except ImportError:
+    from backend.db import MySQLStore
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(levelname)s:%(name)s:%(message)s",
@@ -107,9 +112,9 @@ def _default_app_base_url() -> str:
     return raw.rstrip("/")
 
 
-def load_meta_config() -> Dict[str, Any]:
+def _default_meta_config() -> Dict[str, Any]:
     base_url = _default_app_base_url()
-    default_cfg: Dict[str, Any] = {
+    return {
         "appId": os.environ.get("META_APP_ID", ""),
         "appSecret": os.environ.get("META_APP_SECRET", ""),
         "fbAppId": os.environ.get("META_FB_APP_ID", ""),
@@ -127,6 +132,10 @@ def load_meta_config() -> Dict[str, Any]:
         "fbScopes": list(FACEBOOK_LOGIN_DEFAULT_SCOPES),
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def load_meta_config() -> Dict[str, Any]:
+    default_cfg = _default_meta_config()
     if os.path.isfile(META_CONFIG_FILE):
         try:
             with open(META_CONFIG_FILE, "r", encoding="utf-8") as fh:
@@ -140,9 +149,12 @@ def load_meta_config() -> Dict[str, Any]:
 
 def save_meta_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     cfg["updatedAt"] = datetime.now(timezone.utc).isoformat()
-    envelope = CIPHER.encrypt_session(cfg)
-    with open(META_CONFIG_FILE, "w", encoding="utf-8") as fh:
-        fh.write(envelope)
+    try:
+        envelope = CIPHER.encrypt_session(cfg)
+        with open(META_CONFIG_FILE, "w", encoding="utf-8") as fh:
+            fh.write(envelope)
+    except Exception as err:
+        logger.warning(f"Could not write local Meta config cache: {err}")
     return cfg
 
 
@@ -154,43 +166,11 @@ def _mask_secret(secret: str) -> str:
     return "********"
 
 
+db_store = MySQLStore(cipher=CIPHER)
 META_CONFIG: Dict[str, Any] = load_meta_config()
 OFFICIAL_ACCOUNT_TOKENS: Dict[str, str] = {}
-AUTOMATION_RULES: List[Dict[str, Any]] = []
-WEBHOOK_EVENTS: List[Dict[str, Any]] = []
 ACCOUNT_SEMAPHORES: Dict[str, asyncio.Semaphore] = {}
-
-META_SCHEDULE_FILE = os.environ.get(
-    "META_SCHEDULE_PATH", "/tmp/instapulse_scheduled_posts_v1.enc"
-)
 SCHEDULE_LOCK = asyncio.Lock()
-
-
-def load_scheduled_posts() -> List[Dict[str, Any]]:
-    if os.path.isfile(META_SCHEDULE_FILE):
-        try:
-            with open(META_SCHEDULE_FILE, "r", encoding="utf-8") as fh:
-                envelope = fh.read().strip()
-            if not envelope:
-                return []
-            loaded = CIPHER.decrypt_session(envelope)
-            posts = loaded.get("posts", [])
-            return posts if isinstance(posts, list) else []
-        except Exception as err:
-            logger.warning(f"Could not decrypt scheduled posts store: {err}")
-    return []
-
-
-def save_scheduled_posts(posts: List[Dict[str, Any]]) -> None:
-    try:
-        envelope = CIPHER.encrypt_session({"posts": posts})
-        with open(META_SCHEDULE_FILE, "w", encoding="utf-8") as fh:
-            fh.write(envelope)
-    except Exception as err:
-        logger.warning(f"Could not persist scheduled posts store: {err}")
-
-
-SCHEDULED_POSTS: List[Dict[str, Any]] = load_scheduled_posts()
 
 
 def get_account_semaphore(username: str, limit: int = 4) -> asyncio.Semaphore:
@@ -641,13 +621,16 @@ def _combine_caption_and_hashtags(caption: str, hashtags: str) -> str:
 
 
 async def _execute_scheduled_post_publish(post: Dict[str, Any]) -> Dict[str, Any]:
-    now_iso = datetime.now(timezone.utc).isoformat()
-    post["status"] = "publishing"
-    post["updatedAt"] = now_iso
-    post["errorMessage"] = ""
+    post_id = str(post.get("id") or "")
+    await db_store.update_scheduled_post(
+        post_id, {"status": "publishing", "errorMessage": ""}
+    )
 
-    async with SCHEDULE_LOCK:
-        save_scheduled_posts(SCHEDULED_POSTS)
+    encrypted_session = str(post.get("encryptedSession") or "").strip()
+    if not encrypted_session and post.get("accountId"):
+        acc = await db_store.get_account(str(post["accountId"]))
+        if acc:
+            encrypted_session = str(acc.get("encryptedSession") or "")
 
     sem = get_account_semaphore(post.get("accountUsername", "default"), 2)
     async with sem:
@@ -657,10 +640,17 @@ async def _execute_scheduled_post_publish(post: Dict[str, Any]) -> Dict[str, Any
             )
             pub_resp = await publish_official_meta_media(
                 MetaPublishMediaRequest(
-                    encryptedSession=post.get("encryptedSession", ""),
-                    mediaType="IMAGE",
+                    encryptedSession=encrypted_session,
+                    mediaType=str(post.get("mediaType") or "IMAGE"),
                     mediaUrl=post.get("mediaUrl", ""),
                     caption=full_caption,
+                    accountId=str(post.get("accountId") or ""),
+                    accountUsername=str(post.get("accountUsername") or ""),
+                    ownerId=str(post.get("ownerId") or "default"),
+                    storageMessageId=str(post.get("storageMessageId") or ""),
+                    source="scheduled",
+                    scheduledPostId=post_id,
+                    hashtags=str(post.get("hashtags") or ""),
                 )
             )
             pub_data = json.loads(pub_resp.body.decode("utf-8"))
@@ -670,32 +660,35 @@ async def _execute_scheduled_post_publish(post: Dict[str, Any]) -> Dict[str, Any
                 )
                 raise RuntimeError(err_msg)
 
-            post["status"] = "published"
-            post["publishedMediaId"] = str(pub_data.get("mediaId") or "")
-            post["publishedAt"] = datetime.now(timezone.utc).isoformat()
-            post["updatedAt"] = post["publishedAt"]
-            post["errorMessage"] = ""
+            pub_iso = datetime.now(timezone.utc).isoformat()
+            updated = await db_store.update_scheduled_post(
+                post_id,
+                {
+                    "status": "published",
+                    "publishedMediaId": str(pub_data.get("mediaId") or ""),
+                    "publishedAt": pub_iso,
+                    "errorMessage": "",
+                },
+            )
+            return _sanitize_scheduled_post(updated or post)
         except Exception as exc:
             retries = int(post.get("retryCount") or 0) + 1
-            post["retryCount"] = retries
-            post["errorMessage"] = str(exc)[:500]
-            post["updatedAt"] = datetime.now(timezone.utc).isoformat()
-            # Backoff once on transient errors, mark failed after 2 attempts
+            err_text = str(exc)[:500]
+            patch: Dict[str, Any] = {
+                "retryCount": retries,
+                "errorMessage": err_text,
+            }
             if retries < 2 and (
-                "timeout" in post["errorMessage"].lower()
-                or "temporarily" in post["errorMessage"].lower()
+                "timeout" in err_text.lower() or "temporarily" in err_text.lower()
             ):
-                post["scheduledForUtc"] = (
+                patch["scheduledForUtc"] = (
                     datetime.now(timezone.utc) + timedelta(minutes=2)
                 ).isoformat()
-                post["status"] = "scheduled"
+                patch["status"] = "scheduled"
             else:
-                post["status"] = "failed"
-
-        async with SCHEDULE_LOCK:
-            save_scheduled_posts(SCHEDULED_POSTS)
-
-    return _sanitize_scheduled_post(post)
+                patch["status"] = "failed"
+            updated = await db_store.update_scheduled_post(post_id, patch)
+            return _sanitize_scheduled_post(updated or {**post, **patch})
 
 
 async def _scheduled_post_worker_loop() -> None:
@@ -704,39 +697,21 @@ async def _scheduled_post_worker_loop() -> None:
         try:
             await asyncio.sleep(20)
             now_utc = datetime.now(timezone.utc)
-            due_posts: List[Dict[str, Any]] = []
-
-            async with SCHEDULE_LOCK:
-                for p in SCHEDULED_POSTS:
-                    if p.get("status") != "scheduled":
-                        continue
-                    dt = _parse_iso_utc(str(p.get("scheduledForUtc") or ""))
-                    if dt and dt <= now_utc:
-                        due_posts.append(p)
-
-            due_posts.sort(key=lambda item: str(item.get("scheduledForUtc") or ""))
+            due_posts = await db_store.get_due_scheduled_posts(now_utc)
 
             for post in due_posts:
-                # Enforce Meta 50 posts/24h safety guard per account
-                acc_id = post.get("accountId", "")
-                cutoff = now_utc - timedelta(hours=24)
-                recent_published = 0
-                for item in SCHEDULED_POSTS:
-                    if (
-                        item.get("accountId") == acc_id
-                        and item.get("status") == "published"
-                    ):
-                        p_dt = _parse_iso_utc(str(item.get("publishedAt") or ""))
-                        if p_dt and p_dt >= cutoff:
-                            recent_published += 1
+                acc_id = str(post.get("accountId") or "")
+                recent_published = await db_store.count_recent_published_posts(
+                    acc_id, hours=24
+                )
                 if recent_published >= 50:
-                    post["status"] = "paused"
-                    post["errorMessage"] = (
-                        "Paused by 50 posts/24h Meta publishing quota guard."
+                    await db_store.update_scheduled_post(
+                        str(post.get("id") or ""),
+                        {
+                            "status": "paused",
+                            "errorMessage": "Paused by 50 posts/24h Meta publishing quota guard.",
+                        },
                     )
-                    post["updatedAt"] = datetime.now(timezone.utc).isoformat()
-                    async with SCHEDULE_LOCK:
-                        save_scheduled_posts(SCHEDULED_POSTS)
                     continue
 
                 await _execute_scheduled_post_publish(post)
@@ -748,6 +723,20 @@ async def _scheduled_post_worker_loop() -> None:
 
 @asynccontextmanager
 async def app_lifespan(_app: FastAPI):
+    global META_CONFIG
+    try:
+        connected = await db_store.ensure_connected()
+        if connected:
+            saved_cfg = await db_store.get_meta_config()
+            if saved_cfg:
+                META_CONFIG = {**_default_meta_config(), **saved_cfg}
+            else:
+                await db_store.save_meta_config(META_CONFIG)
+        active_tokens = await db_store.load_active_tokens_map()
+        OFFICIAL_ACCOUNT_TOKENS.update(active_tokens)
+    except Exception as exc:
+        logger.warning(f"Initial database hydration deferred: {exc}")
+
     worker_task = asyncio.create_task(_scheduled_post_worker_loop())
     try:
         yield
@@ -757,6 +746,7 @@ async def app_lifespan(_app: FastAPI):
             await worker_task
         except asyncio.CancelledError:
             pass
+        await db_store.close()
 
 
 # ============================================================================
@@ -842,6 +832,13 @@ class MetaPublishMediaRequest(BaseModel):
     carouselUrls: Optional[List[str]] = None
     caption: Optional[str] = ""
     shareToFeed: Optional[bool] = True
+    accountId: Optional[str] = ""
+    accountUsername: Optional[str] = ""
+    ownerId: Optional[str] = "default"
+    storageMessageId: Optional[str] = ""
+    source: Optional[str] = "immediate"
+    scheduledPostId: Optional[str] = ""
+    hashtags: Optional[str] = ""
 
 
 class MetaCommentsListRequest(BaseModel):
@@ -929,6 +926,7 @@ class ExecuteTaskRequest(BaseModel):
 @app.get("/api/meta/health")
 @app.get("/api/meta/status")
 async def get_engine_health() -> Dict[str, Any]:
+    rules = await db_store.list_automation_rules()
     return {
         "status": "ok",
         "engine": "Official Meta Instagram Graph API & Dual OAuth 2.0",
@@ -936,9 +934,19 @@ async def get_engine_health() -> Dict[str, Any]:
         "metaAppConfigured": bool(META_CONFIG.get("appId")),
         "metaFbAppConfigured": bool(META_CONFIG.get("fbAppId") or META_CONFIG.get("appId")),
         "activeOfficialTokens": len(OFFICIAL_ACCOUNT_TOKENS),
-        "automationRulesCount": len(AUTOMATION_RULES),
+        "automationRulesCount": len(rules),
+        "mysqlConfigured": db_store.is_mysql_configured,
+        "mysqlConnected": db_store.is_mysql_connected,
+        "storageBackend": "mysql" if db_store.is_mysql_configured else "local_encrypted_fallback",
         "cipher": "AES-256-GCM (cryptography.hazmat.primitives.ciphers.aead.AESGCM)",
     }
+
+
+@app.get("/api/meta/db/health")
+async def get_database_health() -> JSONResponse:
+    status = await db_store.ping()
+    code = 200 if (not status.get("configured") or status.get("connected")) else 503
+    return JSONResponse(status_code=code, content=status)
 
 
 # ============================================================================
@@ -946,6 +954,13 @@ async def get_engine_health() -> Dict[str, Any]:
 # ============================================================================
 @app.get("/api/meta/config")
 async def get_meta_api_config() -> JSONResponse:
+    global META_CONFIG
+    try:
+        stored = await db_store.get_meta_config()
+        if stored:
+            META_CONFIG = {**_default_meta_config(), **stored}
+    except Exception as exc:
+        logger.warning(f"Config DB read fallback: {exc}")
     return JSONResponse(status_code=200, content=sanitize_meta_config(META_CONFIG))
 
 
@@ -983,12 +998,13 @@ async def update_meta_api_config(req: MetaConfigUpdateRequest) -> JSONResponse:
         META_CONFIG["fbScopes"] = [s.strip() for s in req.fbScopes if s.strip()]
 
     save_meta_config(META_CONFIG)
+    await db_store.save_meta_config(META_CONFIG)
     return JSONResponse(
         status_code=200,
         content={
             "saved": True,
             "config": sanitize_meta_config(META_CONFIG),
-            "message": "Official Meta OAuth configuration encrypted and saved on the backend.",
+            "message": "Official Meta OAuth configuration encrypted and saved.",
         },
     )
 
@@ -1946,6 +1962,48 @@ async def publish_official_meta_media(req: MetaPublishMediaRequest) -> JSONRespo
                 return JSONResponse(status_code=400, content={"error": err_msg})
 
             published_id = str(pub_data["id"])
+            resolved_account_id = (req.accountId or "").strip()
+            if not resolved_account_id:
+                accs = await db_store.list_accounts()
+                ig_id = str(payload.get("ig_user_id") or "")
+                uname = str(payload.get("username") or "").lower()
+                matched = next(
+                    (
+                        a
+                        for a in accs
+                        if (ig_id and a.get("igUserId") == ig_id)
+                        or (uname and a.get("username") == uname)
+                    ),
+                    None,
+                )
+                if matched:
+                    resolved_account_id = matched["id"]
+
+            if resolved_account_id:
+                try:
+                    await db_store.record_published_post(
+                        {
+                            "ownerId": req.ownerId or "default",
+                            "accountId": resolved_account_id,
+                            "accountUsername": (
+                                req.accountUsername or payload.get("username") or ""
+                            ),
+                            "igMediaId": published_id,
+                            "creationId": creation_id,
+                            "mediaType": media_type,
+                            "mediaUrl": (req.mediaUrl or "").strip(),
+                            "carouselUrls": req.carouselUrls or [],
+                            "caption": caption,
+                            "hashtags": (req.hashtags or "").strip(),
+                            "storageMessageId": (req.storageMessageId or "").strip(),
+                            "source": (req.source or "immediate").strip(),
+                            "scheduledPostId": (req.scheduledPostId or "").strip()
+                            or None,
+                        }
+                    )
+                except Exception as rec_err:
+                    logger.warning(f"Published post record warning: {rec_err}")
+
             return JSONResponse(
                 status_code=200,
                 content={
@@ -2360,7 +2418,8 @@ async def get_official_meta_insights(req: MetaInsightsRequest) -> JSONResponse:
 # ============================================================================
 @app.get("/api/meta/automation/rules")
 async def list_automation_rules() -> JSONResponse:
-    return JSONResponse(status_code=200, content={"rules": AUTOMATION_RULES})
+    rules = await db_store.list_automation_rules()
+    return JSONResponse(status_code=200, content={"rules": rules})
 
 
 @app.post("/api/meta/automation/rules")
@@ -2388,6 +2447,7 @@ async def create_automation_rule(req: AutomationRuleCreateRequest) -> JSONRespon
 
     rule = {
         "id": f"rule_{int(time.time() * 1000)}_{secrets.token_hex(3)}",
+        "ownerId": "default",
         "accountId": req.accountId,
         "accountUsername": req.accountUsername.lower().lstrip("@"),
         "name": req.name.strip() or f"Keyword Rule ({clean_keywords[0]})",
@@ -2398,14 +2458,13 @@ async def create_automation_rule(req: AutomationRuleCreateRequest) -> JSONRespon
         "enabled": bool(req.enabled),
         "triggeredCount": 0,
     }
-    AUTOMATION_RULES.insert(0, rule)
+    await db_store.create_automation_rule(rule)
     return JSONResponse(status_code=200, content={"rule": rule})
 
 
 @app.delete("/api/meta/automation/rules/{rule_id}")
 async def delete_automation_rule(rule_id: str) -> JSONResponse:
-    global AUTOMATION_RULES
-    AUTOMATION_RULES = [r for r in AUTOMATION_RULES if r["id"] != rule_id]
+    await db_store.delete_automation_rule(rule_id)
     return JSONResponse(
         status_code=200, content={"deleted": True, "ruleId": rule_id}
     )
@@ -2413,9 +2472,8 @@ async def delete_automation_rule(rule_id: str) -> JSONResponse:
 
 @app.get("/api/meta/webhooks/events")
 async def list_webhook_events() -> JSONResponse:
-    return JSONResponse(
-        status_code=200, content={"events": WEBHOOK_EVENTS[:100]}
-    )
+    events = await db_store.list_webhook_events(limit=100)
+    return JSONResponse(status_code=200, content={"events": events})
 
 
 @app.get("/api/webhooks/instagram")
@@ -2473,8 +2531,9 @@ async def _execute_automation_for_webhook_event(
     if not normalized:
         return "No text content"
 
+    all_rules = await db_store.list_automation_rules()
     matching_rules = []
-    for r in AUTOMATION_RULES:
+    for r in all_rules:
         if not r.get("enabled") or r.get("triggerType") != trigger_type:
             continue
         if any(
@@ -2486,12 +2545,17 @@ async def _execute_automation_for_webhook_event(
         return "No matching keyword rule"
 
     rule = matching_rules[0]
-    rule["triggeredCount"] = int(rule.get("triggeredCount", 0)) + 1
-    rule["lastTriggeredAt"] = datetime.now(timezone.utc).isoformat()
+    await db_store.increment_automation_rule_trigger(rule["id"])
 
     encrypted_session = OFFICIAL_ACCOUNT_TOKENS.get(
         ig_account_id
     ) or OFFICIAL_ACCOUNT_TOKENS.get(rule.get("accountUsername", ""))
+    if not encrypted_session:
+        fresh_map = await db_store.load_active_tokens_map()
+        OFFICIAL_ACCOUNT_TOKENS.update(fresh_map)
+        encrypted_session = fresh_map.get(ig_account_id) or fresh_map.get(
+            rule.get("accountUsername", "")
+        )
     if not encrypted_session:
         return f"Matched rule '{rule['name']}' (connect account token to dispatch live reply)"
 
@@ -2632,7 +2696,7 @@ async def handle_instagram_webhook_event(request: Request) -> JSONResponse:
                 "automationActionTaken": action_taken,
                 "rawPayload": change,
             }
-            WEBHOOK_EVENTS.insert(0, record)
+            await db_store.insert_webhook_event(record)
             processed_records.append(record)
 
         for msg_event in entry.get("messaging", []):
@@ -2668,7 +2732,7 @@ async def handle_instagram_webhook_event(request: Request) -> JSONResponse:
                 "automationActionTaken": action_taken,
                 "rawPayload": msg_event,
             }
-            WEBHOOK_EVENTS.insert(0, record)
+            await db_store.insert_webhook_event(record)
             processed_records.append(record)
 
     return JSONResponse(
@@ -3113,6 +3177,164 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
 
 
 # ============================================================================
+# MySQL Account, Token Vault, Task Queue, Logs & Published Posts CRUD
+# ============================================================================
+class AccountUpsertRequest(BaseModel):
+    id: Optional[str] = None
+    ownerId: Optional[str] = "default"
+    username: str
+    fullName: Optional[str] = ""
+    biography: Optional[str] = ""
+    avatarUrl: Optional[str] = ""
+    followers: Optional[int] = 0
+    following: Optional[int] = 0
+    postsCount: Optional[int] = 0
+    status: Optional[str] = "authorized"
+    authProvider: Optional[str] = "official_meta"
+    oauthFlow: Optional[str] = "instagram_login"
+    igUserId: Optional[str] = ""
+    appScopedId: Optional[str] = ""
+    fbPageId: Optional[str] = ""
+    fbPageName: Optional[str] = ""
+    accountType: Optional[str] = "BUSINESS"
+    grantedScopes: Optional[str] = ""
+    deviceModel: Optional[str] = ""
+    encryptedSession: str
+    sessionValidUntil: str
+    concurrencyLimit: Optional[int] = 4
+    rateLimitRemaining: Optional[int] = 200
+    lastSyncAt: Optional[str] = ""
+    isTokenRefresh: Optional[bool] = False
+
+
+class TaskCreateRequest(BaseModel):
+    id: Optional[str] = None
+    ownerId: Optional[str] = "default"
+    accountId: str
+    accountUsername: str
+    operationType: str
+    targetHandle: Optional[str] = ""
+    status: Optional[str] = "queued"
+    progress: Optional[int] = 0
+    retryCount: Optional[int] = 0
+    maxRetries: Optional[int] = 3
+    errorMessage: Optional[str] = ""
+
+
+class TaskUpdateRequest(BaseModel):
+    status: Optional[str] = None
+    progress: Optional[int] = None
+    retryCount: Optional[int] = None
+    errorMessage: Optional[str] = None
+
+
+class ActivityLogCreateRequest(BaseModel):
+    id: Optional[str] = None
+    ownerId: Optional[str] = "default"
+    accountId: str
+    accountUsername: str
+    category: str
+    severity: Optional[str] = "info"
+    message: str
+    metadata: Optional[str] = ""
+
+
+@app.get("/api/meta/accounts")
+async def list_persisted_accounts(
+    owner_id: Optional[str] = Query(default=""),
+) -> JSONResponse:
+    accounts = await db_store.list_accounts(owner_id or None)
+    return JSONResponse(status_code=200, content={"accounts": accounts})
+
+
+@app.post("/api/meta/accounts/upsert")
+async def upsert_persisted_account(req: AccountUpsertRequest) -> JSONResponse:
+    saved = await db_store.upsert_account_and_token(
+        req.model_dump(), is_token_refresh=bool(req.isTokenRefresh)
+    )
+    if saved.get("igUserId") and saved.get("encryptedSession"):
+        OFFICIAL_ACCOUNT_TOKENS[str(saved["igUserId"])] = saved["encryptedSession"]
+    if saved.get("username") and saved.get("encryptedSession"):
+        OFFICIAL_ACCOUNT_TOKENS[str(saved["username"]).lower()] = saved["encryptedSession"]
+    return JSONResponse(status_code=200, content={"account": saved})
+
+
+@app.post("/api/meta/accounts/{account_id}/purge")
+async def purge_persisted_account_token(account_id: str) -> JSONResponse:
+    updated = await db_store.purge_account_token(account_id)
+    if not updated:
+        return JSONResponse(status_code=404, content={"error": "Account not found."})
+    return JSONResponse(status_code=200, content={"account": updated})
+
+
+@app.delete("/api/meta/accounts/{account_id}")
+async def delete_persisted_account(account_id: str) -> JSONResponse:
+    await db_store.delete_account(account_id)
+    return JSONResponse(status_code=200, content={"deleted": True, "id": account_id})
+
+
+@app.get("/api/meta/tasks")
+async def list_persisted_tasks(
+    owner_id: Optional[str] = Query(default=""),
+) -> JSONResponse:
+    tasks = await db_store.list_tasks(owner_id or None)
+    return JSONResponse(status_code=200, content={"tasks": tasks})
+
+
+@app.post("/api/meta/tasks")
+async def create_persisted_task(req: TaskCreateRequest) -> JSONResponse:
+    saved = await db_store.create_task(req.model_dump())
+    return JSONResponse(status_code=200, content={"task": saved})
+
+
+@app.patch("/api/meta/tasks/{task_id}")
+async def update_persisted_task(
+    task_id: str, req: TaskUpdateRequest
+) -> JSONResponse:
+    fields = {k: v for k, v in req.model_dump().items() if v is not None}
+    updated = await db_store.update_task(task_id, fields)
+    if not updated:
+        return JSONResponse(status_code=404, content={"error": "Task not found."})
+    return JSONResponse(status_code=200, content={"task": updated})
+
+
+@app.delete("/api/meta/tasks/{task_id}")
+async def delete_persisted_task(task_id: str) -> JSONResponse:
+    await db_store.delete_task(task_id)
+    return JSONResponse(status_code=200, content={"deleted": True, "id": task_id})
+
+
+@app.get("/api/meta/logs")
+async def list_persisted_logs(
+    owner_id: Optional[str] = Query(default=""),
+) -> JSONResponse:
+    logs = await db_store.list_activity_logs(owner_id or None)
+    return JSONResponse(status_code=200, content={"logs": logs})
+
+
+@app.post("/api/meta/logs")
+async def create_persisted_log(req: ActivityLogCreateRequest) -> JSONResponse:
+    saved = await db_store.insert_activity_log(req.model_dump())
+    return JSONResponse(status_code=200, content={"log": saved})
+
+
+@app.delete("/api/meta/logs")
+async def clear_persisted_logs(
+    owner_id: Optional[str] = Query(default=""),
+) -> JSONResponse:
+    await db_store.clear_activity_logs(owner_id or None)
+    return JSONResponse(status_code=200, content={"cleared": True})
+
+
+@app.get("/api/meta/posts")
+async def list_persisted_published_posts(
+    account_id: Optional[str] = Query(default=""),
+) -> JSONResponse:
+    posts = await db_store.list_published_posts(account_id or None)
+    return JSONResponse(status_code=200, content={"posts": posts})
+
+
+# ============================================================================
 # Media Normalization & Bulk Scheduled Feed Auto-Posting Endpoints
 # ============================================================================
 class MediaNormalizeJpegRequest(BaseModel):
@@ -3136,7 +3358,7 @@ class ScheduledPostBatchItemInput(BaseModel):
 
 
 class ScheduledPostBatchCreateRequest(BaseModel):
-    ownerId: Optional[str] = "local_preview"
+    ownerId: Optional[str] = "default"
     accountId: str
     accountUsername: str
     encryptedSession: str
@@ -3212,11 +3434,7 @@ async def normalize_image_to_jpeg(req: MediaNormalizeJpegRequest) -> JSONRespons
 async def list_scheduled_posts(
     account_id: Optional[str] = Query(default=""),
 ) -> JSONResponse:
-    async with SCHEDULE_LOCK:
-        items = list(SCHEDULED_POSTS)
-    if account_id:
-        items = [p for p in items if p.get("accountId") == account_id]
-    items.sort(key=lambda p: str(p.get("scheduledForUtc") or ""))
+    items = await db_store.list_scheduled_posts(account_id or None)
     sanitized = [_sanitize_scheduled_post(p) for p in items]
     return JSONResponse(
         status_code=200,
@@ -3238,30 +3456,49 @@ async def create_scheduled_posts_batch(
             status_code=400, content={"error": "No posts provided to schedule."}
         )
     try:
-        _extract_meta_token_payload(req.encryptedSession)
+        token_payload = _extract_meta_token_payload(req.encryptedSession)
     except Exception as exc:
         return JSONResponse(
             status_code=400,
             content={"error": f"Invalid or expired account OAuth token: {exc}"},
         )
 
-    now_iso = datetime.now(timezone.utc).isoformat()
-    created_sanitized: List[Dict[str, Any]] = []
+    # Ensure parent account & active token exist in MySQL for foreign key integrity
+    existing_acc = await db_store.get_account(req.accountId)
+    if not existing_acc:
+        await db_store.upsert_account_and_token(
+            {
+                "id": req.accountId,
+                "ownerId": req.ownerId or "default",
+                "username": req.accountUsername.lower().lstrip("@"),
+                "igUserId": str(token_payload.get("ig_user_id") or ""),
+                "oauthFlow": str(token_payload.get("oauth_flow") or "instagram_login"),
+                "encryptedSession": req.encryptedSession,
+                "sessionValidUntil": str(
+                    token_payload.get("expires_at")
+                    or (datetime.now(timezone.utc) + timedelta(days=60)).isoformat()
+                ),
+            }
+        )
 
-    async with SCHEDULE_LOCK:
-        for idx, item in enumerate(req.items):
-            if not item.mediaUrl.strip().startswith("http"):
-                return JSONResponse(
-                    status_code=400,
-                    content={"error": f"Item {idx + 1} does not have a valid HTTPS URL."},
-                )
-            post_id = item.id or f"sched_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
-            record = {
+    now_iso = datetime.now(timezone.utc).isoformat()
+    records: List[Dict[str, Any]] = []
+
+    for idx, item in enumerate(req.items):
+        if not item.mediaUrl.strip().startswith("http"):
+            return JSONResponse(
+                status_code=400,
+                content={"error": f"Item {idx + 1} does not have a valid HTTPS URL."},
+            )
+        post_id = item.id or f"sched_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
+        records.append(
+            {
                 "id": post_id,
-                "ownerId": req.ownerId or "local_preview",
+                "ownerId": req.ownerId or "default",
                 "accountId": req.accountId,
                 "accountUsername": req.accountUsername.lower().lstrip("@"),
                 "encryptedSession": req.encryptedSession,
+                "mediaType": "IMAGE",
                 "mediaUrl": item.mediaUrl.strip()[:2000],
                 "storageMessageId": (item.storageMessageId or "")[:64],
                 "caption": (item.caption or "").strip()[:2200],
@@ -3280,10 +3517,10 @@ async def create_scheduled_posts_batch(
                 "updatedAt": now_iso,
                 "publishedAt": "",
             }
-            SCHEDULED_POSTS.append(record)
-            created_sanitized.append(_sanitize_scheduled_post(record))
+        )
 
-        save_scheduled_posts(SCHEDULED_POSTS)
+    await db_store.insert_scheduled_posts_batch(records)
+    created_sanitized = [_sanitize_scheduled_post(r) for r in records]
 
     return JSONResponse(
         status_code=200,
@@ -3299,54 +3536,54 @@ async def create_scheduled_posts_batch(
 async def update_scheduled_post(
     post_id: str, req: ScheduledPostUpdateRequest
 ) -> JSONResponse:
-    async with SCHEDULE_LOCK:
-        target = next((p for p in SCHEDULED_POSTS if p.get("id") == post_id), None)
-        if not target:
-            return JSONResponse(
-                status_code=404, content={"error": "Scheduled post not found."}
-            )
-        if target.get("status") == "published":
-            return JSONResponse(
-                status_code=400,
-                content={"error": "Published posts cannot be edited."},
-            )
-        if req.caption is not None:
-            target["caption"] = req.caption.strip()[:2200]
-        if req.hashtags is not None:
-            target["hashtags"] = req.hashtags.strip()[:1000]
-        if req.brandTone is not None:
-            target["brandTone"] = req.brandTone.strip()[:256]
-        if req.scheduledForUtc is not None and req.scheduledForUtc.strip():
-            target["scheduledForUtc"] = req.scheduledForUtc.strip()[:64]
-        if req.localSlotLabel is not None:
-            target["localSlotLabel"] = req.localSlotLabel.strip()[:128]
-        if req.timezone is not None and req.timezone.strip():
-            target["timezone"] = req.timezone.strip()[:64]
-        if req.slotIndex is not None:
-            target["slotIndex"] = max(1, min(10, int(req.slotIndex)))
-        if req.status in ("scheduled", "paused"):
-            target["status"] = req.status
-            if req.status == "scheduled":
-                target["errorMessage"] = ""
-        target["updatedAt"] = datetime.now(timezone.utc).isoformat()
-        save_scheduled_posts(SCHEDULED_POSTS)
+    target = await db_store.get_scheduled_post(post_id)
+    if not target:
         return JSONResponse(
-            status_code=200, content={"post": _sanitize_scheduled_post(target)}
+            status_code=404, content={"error": "Scheduled post not found."}
         )
+    if target.get("status") == "published":
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Published posts cannot be edited."},
+        )
+
+    patch: Dict[str, Any] = {}
+    if req.caption is not None:
+        patch["caption"] = req.caption.strip()[:2200]
+    if req.hashtags is not None:
+        patch["hashtags"] = req.hashtags.strip()[:1000]
+    if req.brandTone is not None:
+        patch["brandTone"] = req.brandTone.strip()[:256]
+    if req.scheduledForUtc is not None and req.scheduledForUtc.strip():
+        patch["scheduledForUtc"] = req.scheduledForUtc.strip()[:64]
+    if req.localSlotLabel is not None:
+        patch["localSlotLabel"] = req.localSlotLabel.strip()[:128]
+    if req.timezone is not None and req.timezone.strip():
+        patch["timezone"] = req.timezone.strip()[:64]
+    if req.slotIndex is not None:
+        patch["slotIndex"] = max(1, min(10, int(req.slotIndex)))
+    if req.status in ("scheduled", "paused"):
+        patch["status"] = req.status
+        if req.status == "scheduled":
+            patch["errorMessage"] = ""
+
+    updated = await db_store.update_scheduled_post(post_id, patch)
+    return JSONResponse(
+        status_code=200, content={"post": _sanitize_scheduled_post(updated or target)}
+    )
 
 
 @app.post("/api/meta/schedule/{post_id}/publish-now")
 async def publish_scheduled_post_now(post_id: str) -> JSONResponse:
-    async with SCHEDULE_LOCK:
-        target = next((p for p in SCHEDULED_POSTS if p.get("id") == post_id), None)
-        if not target:
-            return JSONResponse(
-                status_code=404, content={"error": "Scheduled post not found."}
-            )
-        if target.get("status") == "published":
-            return JSONResponse(
-                status_code=200, content={"post": _sanitize_scheduled_post(target)}
-            )
+    target = await db_store.get_scheduled_post(post_id)
+    if not target:
+        return JSONResponse(
+            status_code=404, content={"error": "Scheduled post not found."}
+        )
+    if target.get("status") == "published":
+        return JSONResponse(
+            status_code=200, content={"post": _sanitize_scheduled_post(target)}
+        )
 
     updated = await _execute_scheduled_post_publish(target)
     return JSONResponse(status_code=200, content={"post": updated})
@@ -3356,48 +3593,17 @@ async def publish_scheduled_post_now(post_id: str) -> JSONResponse:
 async def bulk_action_scheduled_posts(
     req: ScheduledBulkActionRequest,
 ) -> JSONResponse:
-    global SCHEDULED_POSTS
-    now_iso = datetime.now(timezone.utc).isoformat()
-    async with SCHEDULE_LOCK:
-        if req.action == "pause_all":
-            for p in SCHEDULED_POSTS:
-                if (not req.accountId or p.get("accountId") == req.accountId) and p.get(
-                    "status"
-                ) == "scheduled":
-                    p["status"] = "paused"
-                    p["updatedAt"] = now_iso
-        elif req.action == "resume_all":
-            for p in SCHEDULED_POSTS:
-                if (not req.accountId or p.get("accountId") == req.accountId) and p.get(
-                    "status"
-                ) == "paused":
-                    p["status"] = "scheduled"
-                    p["errorMessage"] = ""
-                    p["updatedAt"] = now_iso
-        elif req.action == "clear_published":
-            SCHEDULED_POSTS = [
-                p
-                for p in SCHEDULED_POSTS
-                if not (
-                    (not req.accountId or p.get("accountId") == req.accountId)
-                    and p.get("status") == "published"
-                )
-            ]
-        else:
-            return JSONResponse(
-                status_code=400, content={"error": f"Unknown bulk action: {req.action}"}
-            )
-        save_scheduled_posts(SCHEDULED_POSTS)
-
+    if req.action not in ("pause_all", "resume_all", "clear_published"):
+        return JSONResponse(
+            status_code=400, content={"error": f"Unknown bulk action: {req.action}"}
+        )
+    await db_store.bulk_update_scheduled_posts(req.action, req.accountId)
     return JSONResponse(status_code=200, content={"ok": True, "action": req.action})
 
 
 @app.delete("/api/meta/schedule/{post_id}")
 async def delete_scheduled_post(post_id: str) -> JSONResponse:
-    global SCHEDULED_POSTS
-    async with SCHEDULE_LOCK:
-        SCHEDULED_POSTS = [p for p in SCHEDULED_POSTS if p.get("id") != post_id]
-        save_scheduled_posts(SCHEDULED_POSTS)
+    await db_store.delete_scheduled_post(post_id)
     return JSONResponse(status_code=200, content={"deleted": True, "id": post_id})
 
 

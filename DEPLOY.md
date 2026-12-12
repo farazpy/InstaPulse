@@ -76,8 +76,13 @@ GENAI_API_URL=https://genai.htknetwork.in/v1/chat/completions
 GENAI_API_KEY=your_genai_api_key
 GENAI_MODEL=auto:fast
 
-# Optional MySQL connection for session archiving
-# MYSQL_DSN=mysql+aiomysql://user:password@localhost:3306/instapulse
+# MySQL 8.0+ Database (stores accounts, encrypted OAuth tokens, posts, tasks, rules & logs)
+MYSQL_HOST=your_mysql_host
+MYSQL_PORT=3306
+MYSQL_DATABASE=your_mysql_dbname
+MYSQL_USER=your_mysql_username
+MYSQL_PASSWORD=your_mysql_password
+MYSQL_SSL=false
 ```
 
 ---

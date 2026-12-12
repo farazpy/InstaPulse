@@ -6,17 +6,6 @@ import {
   User,
 } from 'firebase/auth';
 import {
-  collection,
-  deleteDoc,
-  doc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import {
   LogIn,
   LogOut,
   Menu,
@@ -25,10 +14,7 @@ import {
 } from 'lucide-react';
 import {
   auth,
-  db,
   googleProvider,
-  handleFirestoreError,
-  OperationType,
 } from './lib/firebase';
 import {
   AccountStatus,
@@ -113,64 +99,38 @@ export default function App() {
     };
   }, []);
 
-  // Attach Firestore real-time listeners when authenticated
+  const ownerKey = currentUser?.uid || 'default';
+
+  const loadWorkspaceData = useCallback(async (owner: string) => {
+    try {
+      const qs = `?owner_id=${encodeURIComponent(owner)}`;
+      const [accRes, taskRes, logRes] = await Promise.all([
+        fetch(`/api/meta/accounts${qs}`),
+        fetch(`/api/meta/tasks${qs}`),
+        fetch(`/api/meta/logs${qs}`),
+      ]);
+      if (accRes.ok) {
+        const accData = await accRes.json();
+        setAccounts(accData.accounts || []);
+      }
+      if (taskRes.ok) {
+        const taskData = await taskRes.json();
+        setTasks(taskData.tasks || []);
+      }
+      if (logRes.ok) {
+        const logData = await logRes.json();
+        setLogs(logData.logs || []);
+      }
+    } catch {
+      // Backend may be warming up on first boot
+    }
+  }, []);
+
+  // Hydrate persisted accounts, tokens, tasks & activity logs from MySQL backend
   useEffect(() => {
-    if (!authReady || !currentUser) return;
-
-    const accountsQuery = query(
-      collection(db, 'accounts'),
-      where('ownerId', '==', currentUser.uid)
-    );
-    const unsubAccounts = onSnapshot(
-      accountsQuery,
-      (snapshot) => {
-        const docs: InstagramAccount[] = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<InstagramAccount, 'id'>),
-        }));
-        setAccounts(docs);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'accounts')
-    );
-
-    const tasksQuery = query(
-      collection(db, 'tasks'),
-      where('ownerId', '==', currentUser.uid)
-    );
-    const unsubTasks = onSnapshot(
-      tasksQuery,
-      (snapshot) => {
-        const docs: AccountTask[] = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<AccountTask, 'id'>),
-        }));
-        setTasks(docs);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'tasks')
-    );
-
-    const logsQuery = query(
-      collection(db, 'logs'),
-      where('ownerId', '==', currentUser.uid)
-    );
-    const unsubLogs = onSnapshot(
-      logsQuery,
-      (snapshot) => {
-        const docs: ActivityLog[] = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ActivityLog, 'id'>),
-        }));
-        setLogs(docs);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'logs')
-    );
-
-    return () => {
-      unsubAccounts();
-      unsubTasks();
-      unsubLogs();
-    };
-  }, [authReady, currentUser]);
+    if (!authReady) return;
+    void loadWorkspaceData(ownerKey);
+  }, [authReady, ownerKey, loadWorkspaceData]);
 
   const appendLog = useCallback(
     async (params: {
@@ -186,7 +146,7 @@ export default function App() {
         .slice(2, 7)}`;
       const entry: ActivityLog = {
         id: logId,
-        ownerId: currentUser?.uid || 'local_preview',
+        ownerId: ownerKey,
         accountId: params.accountId,
         accountUsername: params.accountUsername.slice(0, 64),
         category: params.category,
@@ -195,29 +155,30 @@ export default function App() {
         metadata: params.metadata.slice(0, 512),
       };
 
-      if (currentUser) {
-        try {
-          await setDoc(doc(db, 'logs', logId), {
-            ownerId: currentUser.uid,
-            accountId: entry.accountId,
-            accountUsername: entry.accountUsername,
-            category: entry.category,
-            severity: entry.severity,
-            message: entry.message,
-            metadata: entry.metadata,
-            createdAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `logs/${logId}`);
+      setLogs((prev) => [entry, ...prev.slice(0, 149)]);
+
+      try {
+        const resp = await fetch('/api/meta/logs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.log) {
+            setLogs((prev) =>
+              prev.map((item) => (item.id === logId ? data.log : item))
+            );
+          }
         }
-      } else {
-        setLogs((prev) => [entry, ...prev.slice(0, 99)]);
+      } catch {
+        // Non-blocking audit log failure
       }
     },
-    [currentUser]
+    [ownerKey]
   );
 
-  // Persist an Official Meta API Account (from Dual OAuth popup or Tester Token)
+  // Persist an Official Meta API Account + Encrypted OAuth Token into MySQL
   const saveOfficialMetaAccount = useCallback(
     async (data: {
       username?: string;
@@ -267,7 +228,7 @@ export default function App() {
 
       const newAccount: InstagramAccount = {
         id: accountId,
-        ownerId: currentUser?.uid || 'local_preview',
+        ownerId: ownerKey,
         username: resolvedUsername,
         fullName: resolvedFullName,
         avatarUrl: resolvedAvatar,
@@ -290,53 +251,51 @@ export default function App() {
         ).slice(0, 120),
         encryptedSession: data.encryptedSession,
         sessionValidUntil: data.sessionValidUntil,
-        concurrencyLimit: 4,
-        rateLimitRemaining: 200,
+        concurrencyLimit: existing?.concurrencyLimit || 4,
+        rateLimitRemaining: existing?.rateLimitRemaining ?? 200,
         challengeType: 'none',
         lastSyncAt: new Date().toISOString(),
       };
 
-      if (currentUser) {
-        try {
-          const { id: _unused, ...firestorePayload } = newAccount;
-          await setDoc(doc(db, 'accounts', accountId), {
-            ...firestorePayload,
-            ownerId: currentUser.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(
-            err,
-            OperationType.CREATE,
-            `accounts/${accountId}`
-          );
-        }
-      } else {
-        setAccounts((prev) => {
-          const filtered = prev.filter((a) => a.id !== accountId);
-          return [newAccount, ...filtered];
+      let savedAccount = newAccount;
+      try {
+        const resp = await fetch('/api/meta/accounts/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newAccount),
         });
+        if (resp.ok) {
+          const respData = await resp.json();
+          if (respData.account) {
+            savedAccount = respData.account;
+          }
+        }
+      } catch {
+        // Keep optimistic state if network is momentarily busy
       }
 
-      setActiveWorkspaceAccountId(accountId);
+      setAccounts((prev) => {
+        const filtered = prev.filter((a) => a.id !== savedAccount.id);
+        return [savedAccount, ...filtered];
+      });
+      setActiveWorkspaceAccountId(savedAccount.id);
 
       await appendLog({
-        accountId,
-        accountUsername: newAccount.username,
+        accountId: savedAccount.id,
+        accountUsername: savedAccount.username,
         category: 'meta_oauth',
         severity: 'success',
-        message: `Connected @${newAccount.username} via ${
+        message: `Connected @${savedAccount.username} via ${
           resolvedFlow === 'facebook_login'
             ? 'Facebook Login OAuth 2.0'
             : 'Instagram Login OAuth 2.0'
         } and sealed 60-day token with AES-256-GCM.`,
-        metadata: `IG ID ${newAccount.igUserId} · Scopes: ${
-          (newAccount.grantedScopes || '').split(',').filter(Boolean).length
+        metadata: `IG ID ${savedAccount.igUserId} · Scopes: ${
+          (savedAccount.grantedScopes || '').split(',').filter(Boolean).length
         }`,
       });
     },
-    [accounts, currentUser, appendLog]
+    [accounts, ownerKey, appendLog]
   );
 
   // Listen for Dual Official Meta OAuth 2.0 Popup postMessage events
@@ -383,9 +342,6 @@ export default function App() {
 
   const handleSignOut = async () => {
     await signOut(auth);
-    setAccounts([]);
-    setTasks([]);
-    setLogs([]);
   };
 
   // Launch Dual Official Meta OAuth 2.0 Popup Flow (Instagram Login or Facebook Login)
@@ -502,50 +458,30 @@ export default function App() {
     }
 
     const nowIso = new Date().toISOString();
-    if (currentUser) {
-      try {
-        await updateDoc(doc(db, 'accounts', account.id), {
-          status: 'authorized',
-          encryptedSession: data.encryptedSession,
-          sessionValidUntil: data.sessionValidUntil,
-          lastSyncAt: nowIso,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `accounts/${account.id}`
-        );
-      }
-    } else {
-      setAccounts((prev) =>
-        prev.map((a) =>
-          a.id === account.id
-            ? {
-                ...a,
-                status: 'authorized',
-                encryptedSession: data.encryptedSession,
-                sessionValidUntil: data.sessionValidUntil,
-                lastSyncAt: nowIso,
-              }
-            : a
-        )
-      );
-    }
+    const updatedPayload: InstagramAccount = {
+      ...account,
+      ownerId: account.ownerId || ownerKey,
+      status: 'authorized',
+      encryptedSession: data.encryptedSession,
+      sessionValidUntil: data.sessionValidUntil,
+      lastSyncAt: nowIso,
+    };
+
+    const upsertResp = await fetch('/api/meta/accounts/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...updatedPayload, isTokenRefresh: true }),
+    });
+    const savedAccount = upsertResp.ok
+      ? ((await upsertResp.json()).account as InstagramAccount) || updatedPayload
+      : updatedPayload;
+
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === account.id ? savedAccount : a))
+    );
 
     if (focusedVaultAccount?.id === account.id) {
-      setFocusedVaultAccount((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: 'authorized',
-              encryptedSession: data.encryptedSession,
-              sessionValidUntil: data.sessionValidUntil,
-              lastSyncAt: nowIso,
-            }
-          : null
-      );
+      setFocusedVaultAccount(savedAccount);
     }
 
     await appendLog({
@@ -595,45 +531,31 @@ export default function App() {
       data.encryptedSession || account.encryptedSession;
     const nowIso = new Date().toISOString();
 
-    if (currentUser) {
-      try {
-        await updateDoc(doc(db, 'accounts', account.id), {
-          username: updatedUsername,
-          fullName: updatedFullName,
-          avatarUrl: updatedAvatar,
-          followers: updatedFollowers,
-          following: updatedFollowing,
-          postsCount: updatedPosts,
-          encryptedSession: updatedEncryptedSession,
-          lastSyncAt: nowIso,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `accounts/${account.id}`
-        );
-      }
-    } else {
-      setAccounts((prev) =>
-        prev.map((a) =>
-          a.id === account.id
-            ? {
-                ...a,
-                username: updatedUsername,
-                fullName: updatedFullName,
-                avatarUrl: updatedAvatar,
-                followers: updatedFollowers,
-                following: updatedFollowing,
-                postsCount: updatedPosts,
-                encryptedSession: updatedEncryptedSession,
-                lastSyncAt: nowIso,
-              }
-            : a
-        )
-      );
-    }
+    const updatedPayload: InstagramAccount = {
+      ...account,
+      ownerId: account.ownerId || ownerKey,
+      username: updatedUsername,
+      fullName: updatedFullName,
+      avatarUrl: updatedAvatar,
+      followers: updatedFollowers,
+      following: updatedFollowing,
+      postsCount: updatedPosts,
+      encryptedSession: updatedEncryptedSession,
+      lastSyncAt: nowIso,
+    };
+
+    const upsertResp = await fetch('/api/meta/accounts/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedPayload),
+    });
+    const savedAccount = upsertResp.ok
+      ? ((await upsertResp.json()).account as InstagramAccount) || updatedPayload
+      : updatedPayload;
+
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === account.id ? savedAccount : a))
+    );
 
     await appendLog({
       accountId: account.id,
@@ -705,45 +627,31 @@ export default function App() {
       data.encryptedSession || account.encryptedSession;
     const nowIso = new Date().toISOString();
 
-    if (currentUser) {
-      try {
-        await updateDoc(doc(db, 'accounts', account.id), {
-          username: updatedUsername,
-          fullName: updatedFullName,
-          avatarUrl: updatedAvatar,
-          followers: updatedFollowers,
-          following: updatedFollowing,
-          postsCount: updatedPosts,
-          encryptedSession: updatedEncryptedSession,
-          lastSyncAt: nowIso,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `accounts/${account.id}`
-        );
-      }
-    } else {
-      setAccounts((prev) =>
-        prev.map((a) =>
-          a.id === account.id
-            ? {
-                ...a,
-                username: updatedUsername,
-                fullName: updatedFullName,
-                avatarUrl: updatedAvatar,
-                followers: updatedFollowers,
-                following: updatedFollowing,
-                postsCount: updatedPosts,
-                encryptedSession: updatedEncryptedSession,
-                lastSyncAt: nowIso,
-              }
-            : a
-        )
-      );
-    }
+    const updatedPayload: InstagramAccount = {
+      ...account,
+      ownerId: account.ownerId || ownerKey,
+      username: updatedUsername,
+      fullName: updatedFullName,
+      avatarUrl: updatedAvatar,
+      followers: updatedFollowers,
+      following: updatedFollowing,
+      postsCount: updatedPosts,
+      encryptedSession: updatedEncryptedSession,
+      lastSyncAt: nowIso,
+    };
+
+    const upsertResp = await fetch('/api/meta/accounts/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedPayload),
+    });
+    const savedAccount = upsertResp.ok
+      ? ((await upsertResp.json()).account as InstagramAccount) || updatedPayload
+      : updatedPayload;
+
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === account.id ? savedAccount : a))
+    );
 
     await appendLog({
       accountId: account.id,
@@ -755,21 +663,17 @@ export default function App() {
     });
   };
 
-  // Delete Account & Encrypted Token
+  // Delete Account & Encrypted Token from MySQL
   const handleDeleteAccount = async (account: InstagramAccount) => {
-    if (currentUser) {
-      try {
-        await deleteDoc(doc(db, 'accounts', account.id));
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.DELETE,
-          `accounts/${account.id}`
-        );
-      }
-    } else {
-      setAccounts((prev) => prev.filter((a) => a.id !== account.id));
+    try {
+      await fetch(`/api/meta/accounts/${encodeURIComponent(account.id)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // ignore network glitches
     }
+    setAccounts((prev) => prev.filter((a) => a.id !== account.id));
+    setTasks((prev) => prev.filter((t) => t.accountId !== account.id));
     setSelectedAccountIds((prev) => prev.filter((id) => id !== account.id));
     if (focusedVaultAccount?.id === account.id) {
       setFocusedVaultAccount(null);
@@ -785,7 +689,7 @@ export default function App() {
     });
   };
 
-  // Dispatch Individual or Bulk Operations into Account-Specific Task Queues
+  // Dispatch Individual or Bulk Operations into Account-Specific MySQL Task Queues
   const handleDispatchOperation = async (
     accountIds: string[],
     operationType: TaskOperationType,
@@ -804,7 +708,7 @@ export default function App() {
 
       const newTask: AccountTask = {
         id: taskId,
-        ownerId: currentUser?.uid || 'local_preview',
+        ownerId: ownerKey,
         accountId: acc.id,
         accountUsername: acc.username,
         operationType,
@@ -818,21 +722,22 @@ export default function App() {
           : `Blocked: Account is in ${acc.status} state. Reconnect Official Meta OAuth before queuing tasks.`,
       };
 
-      if (currentUser) {
-        try {
-          const { id: _unused, ...taskData } = newTask;
-          await setDoc(doc(db, 'tasks', taskId), {
-            ...taskData,
-            ownerId: currentUser.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `tasks/${taskId}`);
+      let savedTask = newTask;
+      try {
+        const resp = await fetch('/api/meta/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newTask),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.task) savedTask = data.task;
         }
-      } else {
-        setTasks((prev) => [newTask, ...prev]);
+      } catch {
+        // fallback to optimistic state
       }
+
+      setTasks((prev) => [savedTask, ...prev]);
 
       await appendLog({
         accountId: acc.id,
@@ -880,32 +785,28 @@ export default function App() {
         const data = await resp.json();
 
         if (resp.ok) {
-          if (currentUser) {
-            try {
-              await updateDoc(doc(db, 'tasks', task.id), {
-                status: 'completed',
-                progress: 100,
-                retryCount: task.retryCount,
-                errorMessage: '',
-                updatedAt: serverTimestamp(),
-              });
-            } catch {
-              // ignore
-            }
-          } else {
-            setTasks((prev) =>
-              prev.map((t) =>
-                t.id === task.id
-                  ? {
-                      ...t,
-                      status: 'completed',
-                      progress: 100,
-                      errorMessage: '',
-                    }
-                  : t
-              )
-            );
-          }
+          setTasks((prev) =>
+            prev.map((t) =>
+              t.id === task.id
+                ? {
+                    ...t,
+                    status: 'completed',
+                    progress: 100,
+                    errorMessage: '',
+                  }
+                : t
+            )
+          );
+          void fetch(`/api/meta/tasks/${encodeURIComponent(task.id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              status: 'completed',
+              progress: 100,
+              retryCount: task.retryCount,
+              errorMessage: '',
+            }),
+          });
 
           const nextBudget = Math.max(0, acc.rateLimitRemaining - 1);
           const nowIso = new Date().toISOString();
@@ -935,46 +836,36 @@ export default function App() {
           const refreshedValidUntil =
             data.sessionValidUntil || acc.sessionValidUntil;
 
-          if (currentUser) {
-            try {
-              await updateDoc(doc(db, 'accounts', acc.id), {
-                username: updatedUsername,
-                fullName: updatedFullName,
-                avatarUrl: updatedAvatar,
-                followers: updatedFollowers,
-                following: updatedFollowing,
-                postsCount: updatedPosts,
-                status: 'authorized',
-                encryptedSession: refreshedSession,
-                sessionValidUntil: refreshedValidUntil,
-                rateLimitRemaining: nextBudget,
-                lastSyncAt: nowIso,
-                updatedAt: serverTimestamp(),
-              });
-            } catch {
-              // ignore
-            }
-          } else {
-            setAccounts((prev) =>
-              prev.map((a) =>
-                a.id === acc.id
-                  ? {
-                      ...a,
-                      username: updatedUsername,
-                      fullName: updatedFullName,
-                      avatarUrl: updatedAvatar,
-                      followers: updatedFollowers,
-                      following: updatedFollowing,
-                      postsCount: updatedPosts,
-                      encryptedSession: refreshedSession,
-                      sessionValidUntil: refreshedValidUntil,
-                      rateLimitRemaining: nextBudget,
-                      lastSyncAt: nowIso,
-                    }
-                  : a
-              )
-            );
-          }
+          const updatedAccount: InstagramAccount = {
+            ...acc,
+            ownerId: acc.ownerId || ownerKey,
+            username: updatedUsername,
+            fullName: updatedFullName,
+            avatarUrl: updatedAvatar,
+            followers: updatedFollowers,
+            following: updatedFollowing,
+            postsCount: updatedPosts,
+            status: 'authorized',
+            encryptedSession: refreshedSession,
+            sessionValidUntil: refreshedValidUntil,
+            rateLimitRemaining: nextBudget,
+            lastSyncAt: nowIso,
+          };
+
+          setAccounts((prev) =>
+            prev.map((a) => (a.id === acc.id ? updatedAccount : a))
+          );
+
+          void fetch('/api/meta/accounts/upsert', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...updatedAccount,
+              isTokenRefresh: Boolean(
+                data.encryptedSession && data.encryptedSession !== acc.encryptedSession
+              ),
+            }),
+          });
 
           await appendLog({
             accountId: acc.id,
@@ -990,50 +881,40 @@ export default function App() {
           const errText = (
             data.error || 'Task failed in Official Meta Graph API worker'
           ).slice(0, 512);
-          if (currentUser) {
-            try {
-              await updateDoc(doc(db, 'tasks', task.id), {
-                status: 'failed',
-                progress: task.progress,
-                retryCount: task.retryCount,
-                errorMessage: errText,
-                updatedAt: serverTimestamp(),
-              });
-            } catch {
-              // ignore
-            }
-          } else {
-            setTasks((prev) =>
-              prev.map((t) =>
-                t.id === task.id
-                  ? { ...t, status: 'failed', errorMessage: errText }
-                  : t
-              )
-            );
-          }
+          setTasks((prev) =>
+            prev.map((t) =>
+              t.id === task.id
+                ? { ...t, status: 'failed', errorMessage: errText }
+                : t
+            )
+          );
+          void fetch(`/api/meta/tasks/${encodeURIComponent(task.id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              status: 'failed',
+              progress: task.progress,
+              retryCount: task.retryCount,
+              errorMessage: errText,
+            }),
+          });
 
           if (data.accountStatus) {
             const newAccStatus = data.accountStatus as AccountStatus;
             const nowIso = new Date().toISOString();
-            if (currentUser) {
-              try {
-                await updateDoc(doc(db, 'accounts', acc.id), {
-                  status: newAccStatus,
-                  lastSyncAt: nowIso,
-                  updatedAt: serverTimestamp(),
-                });
-              } catch {
-                // ignore
-              }
-            } else {
-              setAccounts((prev) =>
-                prev.map((a) =>
-                  a.id === acc.id
-                    ? { ...a, status: newAccStatus, lastSyncAt: nowIso }
-                    : a
-                )
-              );
-            }
+            const failedAcc: InstagramAccount = {
+              ...acc,
+              status: newAccStatus,
+              lastSyncAt: nowIso,
+            };
+            setAccounts((prev) =>
+              prev.map((a) => (a.id === acc.id ? failedAcc : a))
+            );
+            void fetch('/api/meta/accounts/upsert', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(failedAcc),
+            });
           }
 
           await appendLog({
@@ -1054,29 +935,25 @@ export default function App() {
       const task = tasks.find((t) => t.id === runnableId);
       if (!task) continue;
 
-      if (currentUser) {
-        try {
-          await updateDoc(doc(db, 'tasks', task.id), {
-            status: 'running',
-            progress: 35,
-            retryCount: task.retryCount,
-            errorMessage: '',
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // ignore
-        }
-      } else {
-        setTasks((prev) =>
-          prev.map((t) =>
-            t.id === task.id
-              ? { ...t, status: 'running', progress: 35, errorMessage: '' }
-              : t
-          )
-        );
-      }
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === task.id
+            ? { ...t, status: 'running', progress: 35, errorMessage: '' }
+            : t
+        )
+      );
+      void fetch(`/api/meta/tasks/${encodeURIComponent(task.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'running',
+          progress: 35,
+          retryCount: task.retryCount,
+          errorMessage: '',
+        }),
+      });
     }
-  }, [accounts, tasks, currentUser, appendLog]);
+  }, [accounts, tasks, ownerKey, appendLog]);
 
   // Background Async Worker Loop
   useEffect(() => {
@@ -1151,48 +1028,32 @@ export default function App() {
       Number(data.following ?? account.following) || 0;
     const updatedPosts = Number(data.postsCount ?? account.postsCount) || 0;
 
-    if (currentUser) {
-      try {
-        await updateDoc(doc(db, 'accounts', account.id), {
-          status: 'authorized',
-          fullName: updatedFullName,
-          avatarUrl: updatedAvatar,
-          followers: updatedFollowers,
-          following: updatedFollowing,
-          postsCount: updatedPosts,
-          encryptedSession: data.encryptedSession,
-          sessionValidUntil: data.sessionValidUntil,
-          rateLimitRemaining: account.rateLimitRemaining,
-          lastSyncAt: nowIso,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `accounts/${account.id}`
-        );
-      }
-    } else {
-      setAccounts((prev) =>
-        prev.map((a) =>
-          a.id === account.id
-            ? {
-                ...a,
-                status: 'authorized',
-                fullName: updatedFullName,
-                avatarUrl: updatedAvatar,
-                followers: updatedFollowers,
-                following: updatedFollowing,
-                postsCount: updatedPosts,
-                encryptedSession: data.encryptedSession,
-                sessionValidUntil: data.sessionValidUntil,
-                lastSyncAt: nowIso,
-              }
-            : a
-        )
-      );
-    }
+    const updatedAccount: InstagramAccount = {
+      ...account,
+      ownerId: account.ownerId || ownerKey,
+      status: 'authorized',
+      fullName: updatedFullName,
+      avatarUrl: updatedAvatar,
+      followers: updatedFollowers,
+      following: updatedFollowing,
+      postsCount: updatedPosts,
+      encryptedSession: data.encryptedSession,
+      sessionValidUntil: data.sessionValidUntil,
+      lastSyncAt: nowIso,
+    };
+
+    const upsertResp = await fetch('/api/meta/accounts/upsert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...updatedAccount, isTokenRefresh: true }),
+    });
+    const savedAccount = upsertResp.ok
+      ? ((await upsertResp.json()).account as InstagramAccount) || updatedAccount
+      : updatedAccount;
+
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === account.id ? savedAccount : a))
+    );
 
     await appendLog({
       accountId: account.id,
@@ -1233,37 +1094,29 @@ export default function App() {
     const expiredIso = new Date(Date.now() - 60000).toISOString();
     const nowIso = new Date().toISOString();
 
-    if (currentUser) {
-      try {
-        await updateDoc(doc(db, 'accounts', account.id), {
-          status: 'session_expired',
-          encryptedSession: account.encryptedSession,
-          sessionValidUntil: expiredIso,
-          rateLimitRemaining: account.rateLimitRemaining,
-          lastSyncAt: nowIso,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `accounts/${account.id}`
-        );
-      }
-    } else {
-      setAccounts((prev) =>
-        prev.map((a) =>
-          a.id === account.id
-            ? {
-                ...a,
-                status: 'session_expired',
-                sessionValidUntil: expiredIso,
-                lastSyncAt: nowIso,
-              }
-            : a
-        )
+    let updatedAccount: InstagramAccount = {
+      ...account,
+      status: 'session_expired',
+      sessionValidUntil: expiredIso,
+      lastSyncAt: nowIso,
+    };
+
+    try {
+      const resp = await fetch(
+        `/api/meta/accounts/${encodeURIComponent(account.id)}/purge`,
+        { method: 'POST' }
       );
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.account) updatedAccount = data.account;
+      }
+    } catch {
+      // fallback to local state
     }
+
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === account.id ? updatedAccount : a))
+    );
 
     await appendLog({
       accountId: account.id,
@@ -1276,59 +1129,45 @@ export default function App() {
   };
 
   const handleRetryFailedTask = async (task: AccountTask) => {
-    if (currentUser) {
-      try {
-        await updateDoc(doc(db, 'tasks', task.id), {
-          status: 'queued',
-          progress: 0,
-          retryCount: Math.min(10, task.retryCount + 1),
-          errorMessage: '',
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
-      }
-    } else {
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === task.id
-            ? {
-                ...t,
-                status: 'queued',
-                progress: 0,
-                retryCount: Math.min(10, t.retryCount + 1),
-                errorMessage: '',
-              }
-            : t
-        )
-      );
-    }
+    const nextRetry = Math.min(10, task.retryCount + 1);
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === task.id
+          ? {
+              ...t,
+              status: 'queued',
+              progress: 0,
+              retryCount: nextRetry,
+              errorMessage: '',
+            }
+          : t
+      )
+    );
+    await fetch(`/api/meta/tasks/${encodeURIComponent(task.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: 'queued',
+        progress: 0,
+        retryCount: nextRetry,
+        errorMessage: '',
+      }),
+    });
   };
 
   const handleDeleteTask = async (taskId: string) => {
-    if (currentUser) {
-      try {
-        await deleteDoc(doc(db, 'tasks', taskId));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `tasks/${taskId}`);
-      }
-    } else {
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-    }
+    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    await fetch(`/api/meta/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
+    });
   };
 
   const handleClearLogs = async () => {
-    if (currentUser) {
-      for (const l of logs) {
-        try {
-          await deleteDoc(doc(db, 'logs', l.id));
-        } catch {
-          // ignore
-        }
-      }
-    } else {
-      setLogs([]);
-    }
+    setLogs([]);
+    await fetch(
+      `/api/meta/logs?owner_id=${encodeURIComponent(ownerKey)}`,
+      { method: 'DELETE' }
+    );
   };
 
   // Summary KPIs
@@ -1460,8 +1299,8 @@ export default function App() {
                       <span aria-hidden="true"> · </span>
                       <span>
                         {currentUser
-                          ? `Synced (${currentUser.email})`
-                          : 'AES-256-GCM Encrypted Vault'}
+                          ? `MySQL Vault (${currentUser.email})`
+                          : 'MySQL + AES-256-GCM Vault'}
                       </span>
                     </div>
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-display mt-1">
