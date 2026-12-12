@@ -1,7 +1,7 @@
--- InstaPulse MySQL 8.0+ Production Schema (Official Meta Instagram Graph API & OAuth 2.0)
--- Stores Official Meta Instagram Business/Creator accounts, AES-256-GCM encrypted
--- 60-day long-lived OAuth 2.0 access tokens, async task queues, keyword automation rules,
--- real-time webhook events, and immutable operation activity logs.
+-- InstaPulse MySQL 8.0+ Production Schema (Official Meta Instagram Graph API & Dual OAuth 2.0)
+-- Stores Official Meta Instagram Business/Creator accounts (Instagram Login & Facebook Login),
+-- AES-256-GCM encrypted 60-day long-lived OAuth 2.0 access tokens, async task queues,
+-- keyword automation rules, real-time webhook events, and immutable operation activity logs.
 
 CREATE DATABASE IF NOT EXISTS instapulse
   CHARACTER SET utf8mb4
@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS instagram_accounts (
         'rate_limited'
     ) NOT NULL DEFAULT 'authorized',
     auth_provider VARCHAR(32) NOT NULL DEFAULT 'official_meta',
+    oauth_flow ENUM('instagram_login', 'facebook_login') NOT NULL DEFAULT 'instagram_login',
     ig_user_id VARCHAR(64) NOT NULL DEFAULT '',
+    fb_page_id VARCHAR(64) NOT NULL DEFAULT '',
     account_type VARCHAR(32) NOT NULL DEFAULT 'BUSINESS',
     granted_scopes VARCHAR(512) NOT NULL DEFAULT '',
     encrypted_session TEXT NOT NULL COMMENT 'AES-256-GCM IV + AuthTag + Ciphertext hex of Official Meta OAuth 2.0 long-lived token',

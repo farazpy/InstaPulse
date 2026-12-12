@@ -150,7 +150,7 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
             <button
               type="button"
               onClick={onStepWorkerNow}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-[#F9FAFB] border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors"
             >
               <Play className="w-3.5 h-3.5" />
               Advance Queue Tick
@@ -196,7 +196,7 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
                   }
                 }
               }}
-              className="w-full px-3 py-2 text-xs bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
+              className="w-full px-3 py-2 text-xs bg-[#F8FAFC] border border-slate-200 rounded-lg text-slate-900"
             >
               <option value="ALL_AUTHORIZED">
                 All Authorized Official Accounts ({authorizedAccounts.length})
@@ -223,7 +223,7 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
               onChange={(e) =>
                 setOperationType(e.target.value as TaskOperationType)
               }
-              className="w-full px-3 py-2 text-xs bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
+              className="w-full px-3 py-2 text-xs bg-[#F8FAFC] border border-slate-200 rounded-lg text-slate-900"
             >
               {availableOperations.map((op) => (
                 <option key={op.value} value={op.value}>
@@ -247,7 +247,7 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
               value={targetHandle}
               onChange={(e) => setTargetHandle(e.target.value)}
               placeholder="URL|caption, comment_id|reply, or recipient_id|text..."
-              className="w-full px-3 py-2 text-xs font-mono bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900"
+              className="w-full px-3 py-2 text-xs font-mono bg-[#F8FAFC] border border-slate-200 rounded-lg text-slate-900"
             />
           </div>
 
@@ -269,7 +269,7 @@ export const TaskQueuePanel: React.FC<TaskQueuePanelProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 bg-[#F9FAFB] text-[11px] font-semibold text-slate-500">
+              <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-semibold text-slate-500">
                 <th className="py-3 pl-4 pr-3">Official Account</th>
                 <th className="py-3 px-3">Graph API Operation</th>
                 <th className="py-3 px-3">Target Payload</th>

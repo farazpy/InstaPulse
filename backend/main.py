@@ -7,7 +7,7 @@ import os
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
 import httpx
@@ -29,17 +29,28 @@ logger = logging.getLogger("instapulse.meta_engine")
 RAW_VAULT_SECRET = os.environ.get(
     "SESSION_VAULT_KEY", "instapulse-production-vault-key-2026"
 )
-AAD_BYTES = b"instapulse-aiograpi-v1"
+AAD_BYTES = b"instapulse-official-meta-v1"
 META_CONFIG_FILE = os.environ.get(
-    "META_CONFIG_PATH", "/tmp/instapulse_meta_config_v1.enc"
+    "META_CONFIG_PATH", "/tmp/instapulse_meta_config_v2.enc"
 )
 
-OFFICIAL_DEFAULT_SCOPES = [
+INSTAGRAM_LOGIN_DEFAULT_SCOPES = [
     "instagram_business_basic",
     "instagram_business_content_publish",
     "instagram_business_manage_comments",
     "instagram_business_manage_messages",
     "instagram_business_manage_insights",
+]
+
+FACEBOOK_LOGIN_DEFAULT_SCOPES = [
+    "instagram_basic",
+    "instagram_content_publish",
+    "instagram_manage_comments",
+    "instagram_manage_messages",
+    "instagram_manage_insights",
+    "pages_show_list",
+    "pages_read_engagement",
+    "business_management",
 ]
 
 
@@ -97,7 +108,10 @@ def load_meta_config() -> Dict[str, Any]:
     default_cfg: Dict[str, Any] = {
         "appId": os.environ.get("META_APP_ID", ""),
         "appSecret": os.environ.get("META_APP_SECRET", ""),
+        "fbAppId": os.environ.get("META_FB_APP_ID", ""),
+        "fbAppSecret": os.environ.get("META_FB_APP_SECRET", ""),
         "redirectUri": f"{base_url}/auth/instagram/callback",
+        "fbRedirectUri": f"{base_url}/auth/facebook/callback",
         "webhookCallbackUrl": f"{base_url}/api/webhooks/instagram",
         "webhookVerifyToken": os.environ.get(
             "META_WEBHOOK_VERIFY_TOKEN", "instapulse_meta_verify_2026"
@@ -105,7 +119,8 @@ def load_meta_config() -> Dict[str, Any]:
         "apiVersion": "v22.0",
         "appMode": "development",
         "oauthHost": "instagram_login",
-        "scopes": list(OFFICIAL_DEFAULT_SCOPES),
+        "scopes": list(INSTAGRAM_LOGIN_DEFAULT_SCOPES),
+        "fbScopes": list(FACEBOOK_LOGIN_DEFAULT_SCOPES),
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
     if os.path.isfile(META_CONFIG_FILE):
@@ -127,6 +142,14 @@ def save_meta_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     return cfg
 
 
+def _mask_secret(secret: str) -> str:
+    if not secret:
+        return ""
+    if len(secret) >= 8:
+        return f"{secret[:4]}{'*' * max(8, len(secret) - 8)}{secret[-4:]}"
+    return "********"
+
+
 META_CONFIG: Dict[str, Any] = load_meta_config()
 OFFICIAL_ACCOUNT_TOKENS: Dict[str, str] = {}
 AUTOMATION_RULES: List[Dict[str, Any]] = []
@@ -143,22 +166,23 @@ def get_account_semaphore(username: str, limit: int = 4) -> asyncio.Semaphore:
 
 def sanitize_meta_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     secret = cfg.get("appSecret") or ""
-    masked = (
-        f"{secret[:4]}{'*' * max(8, len(secret) - 8)}{secret[-4:]}"
-        if len(secret) >= 8
-        else ("********" if secret else "")
-    )
+    fb_secret = cfg.get("fbAppSecret") or ""
     return {
         "appId": cfg.get("appId", ""),
         "hasAppSecret": bool(secret),
-        "appSecretMasked": masked,
+        "appSecretMasked": _mask_secret(secret),
+        "fbAppId": cfg.get("fbAppId", ""),
+        "hasFbAppSecret": bool(fb_secret),
+        "fbAppSecretMasked": _mask_secret(fb_secret),
         "redirectUri": cfg.get("redirectUri", ""),
+        "fbRedirectUri": cfg.get("fbRedirectUri", ""),
         "webhookCallbackUrl": cfg.get("webhookCallbackUrl", ""),
         "webhookVerifyToken": cfg.get("webhookVerifyToken", ""),
         "apiVersion": cfg.get("apiVersion", "v22.0"),
         "appMode": cfg.get("appMode", "development"),
         "oauthHost": cfg.get("oauthHost", "instagram_login"),
-        "scopes": cfg.get("scopes", OFFICIAL_DEFAULT_SCOPES),
+        "scopes": cfg.get("scopes", INSTAGRAM_LOGIN_DEFAULT_SCOPES),
+        "fbScopes": cfg.get("fbScopes", FACEBOOK_LOGIN_DEFAULT_SCOPES),
         "updatedAt": cfg.get("updatedAt", ""),
     }
 
@@ -173,6 +197,18 @@ def _extract_meta_token_payload(encrypted_session: str) -> Dict[str, Any]:
             "Encrypted session does not contain an Official Meta OAuth access token."
         )
     return payload
+
+
+def _graph_base_for_payload(payload: Dict[str, Any]) -> str:
+    if payload.get("oauth_flow") == "facebook_login":
+        return "https://graph.facebook.com"
+    return "https://graph.instagram.com"
+
+
+def _target_node_for_payload(payload: Dict[str, Any]) -> str:
+    if payload.get("oauth_flow") == "facebook_login":
+        return str(payload.get("ig_user_id") or payload.get("app_scoped_id") or "me")
+    return str(payload.get("app_scoped_id") or payload.get("ig_user_id") or "me")
 
 
 def _extract_user_dict_from_meta(raw_json: Any) -> Optional[Dict[str, Any]]:
@@ -190,41 +226,64 @@ async def fetch_official_meta_profile(
     access_token: str,
     api_version: Optional[str] = None,
     fallback_user_id: Optional[str] = None,
+    oauth_flow: str = "instagram_login",
 ) -> Dict[str, Any]:
     ver = api_version or META_CONFIG.get("apiVersion", "v22.0")
 
-    endpoints_to_try: List[Tuple[str, str]] = [
-        # 1. Standard Instagram Login profile queries
-        ("https://graph.instagram.com/me", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
-        (f"https://graph.instagram.com/{ver}/me", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
-        ("https://graph.instagram.com/me", "user_id,username,account_type,profile_picture_url,followers_count,media_count"),
-        (f"https://graph.instagram.com/{ver}/me", "user_id,username,account_type,profile_picture_url,followers_count,media_count"),
-        ("https://graph.instagram.com/me", "user_id,username,account_type"),
-        (f"https://graph.instagram.com/{ver}/me", "user_id,username,account_type"),
-        ("https://graph.instagram.com/me", "user_id,username"),
-        (f"https://graph.instagram.com/{ver}/me", "user_id,username"),
-        ("https://graph.instagram.com/me", "username"),
-        (f"https://graph.instagram.com/{ver}/me", "username"),
-        ("https://graph.instagram.com/me", "id,username"),
-        (f"https://graph.instagram.com/{ver}/me", "id,username"),
-    ]
-
-    if fallback_user_id:
+    endpoints_to_try: List[Tuple[str, str]] = []
+    if oauth_flow == "facebook_login" and fallback_user_id:
         endpoints_to_try.extend([
-            (f"https://graph.instagram.com/{fallback_user_id}", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
-            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography"),
-            (f"https://graph.instagram.com/{fallback_user_id}", "id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count"),
-            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count"),
-            (f"https://graph.instagram.com/{fallback_user_id}", "user_id,username"),
-            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "user_id,username"),
-            (f"https://graph.instagram.com/{fallback_user_id}", "username"),
-            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "username"),
-            (f"https://graph.facebook.com/{ver}/{fallback_user_id}", "id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography"),
-            (f"https://graph.facebook.com/{fallback_user_id}", "id,username,name,profile_picture_url,followers_count,follows_count,media_count"),
-            (f"https://graph.facebook.com/{ver}/{fallback_user_id}", "username,name"),
-            (f"https://graph.facebook.com/{ver}/me", "id,name,username"),
+            (
+                f"https://graph.facebook.com/{ver}/{fallback_user_id}",
+                "id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website",
+            ),
+            (
+                f"https://graph.facebook.com/{ver}/{fallback_user_id}",
+                "id,username,name,profile_picture_url,followers_count,follows_count,media_count",
+            ),
+            (f"https://graph.facebook.com/{ver}/{fallback_user_id}", "id,username,name"),
         ])
 
+    endpoints_to_try.extend([
+        (
+            f"https://graph.instagram.com/{ver}/me",
+            "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography",
+        ),
+        (
+            "https://graph.instagram.com/me",
+            "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography",
+        ),
+        (
+            f"https://graph.instagram.com/{ver}/me",
+            "user_id,username,account_type,profile_picture_url,followers_count,media_count",
+        ),
+        ("https://graph.instagram.com/me", "user_id,username,account_type"),
+        (f"https://graph.instagram.com/{ver}/me", "user_id,username"),
+        ("https://graph.instagram.com/me", "username"),
+    ])
+
+    if fallback_user_id and oauth_flow != "facebook_login":
+        endpoints_to_try.extend([
+            (
+                f"https://graph.instagram.com/{ver}/{fallback_user_id}",
+                "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography",
+            ),
+            (
+                f"https://graph.instagram.com/{fallback_user_id}",
+                "id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count",
+            ),
+            (f"https://graph.instagram.com/{ver}/{fallback_user_id}", "user_id,username"),
+            (
+                f"https://graph.facebook.com/{ver}/{fallback_user_id}",
+                "id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography",
+            ),
+        ])
+
+    graph_media_host = (
+        "https://graph.facebook.com"
+        if oauth_flow == "facebook_login"
+        else "https://graph.instagram.com"
+    )
     last_error: Optional[str] = None
     last_code: Optional[Any] = None
 
@@ -248,7 +307,6 @@ async def fetch_official_meta_profile(
                     app_scoped_id = str(user_obj.get("id") or ig_id)
                     raw_uname = user_obj.get("username")
 
-                    # If username was found, construct profile and attempt to augment with media count
                     if raw_uname:
                         username = str(raw_uname).strip().lower()
                         full_name = str(user_obj.get("name") or f"@{username}")
@@ -260,12 +318,11 @@ async def fetch_official_meta_profile(
                         bio = str(user_obj.get("biography") or "")
                         website = str(user_obj.get("website") or "")
 
-                        # Try to get posts count and avatar from media if media_count is 0
                         if posts_count == 0 or not avatar_url:
                             try:
                                 target_id = ig_id or "me"
                                 media_resp = await client.get(
-                                    f"https://graph.instagram.com/{ver}/{target_id}/media",
+                                    f"{graph_media_host}/{ver}/{target_id}/media",
                                     params={
                                         "fields": "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,username",
                                         "limit": "25",
@@ -279,8 +336,12 @@ async def fetch_official_meta_profile(
                                         posts_count = len(items)
                                     if items and not avatar_url:
                                         first_img = next(
-                                            (it.get("media_url") or it.get("thumbnail_url") for it in items if it.get("media_url")),
-                                            ""
+                                            (
+                                                it.get("media_url") or it.get("thumbnail_url")
+                                                for it in items
+                                                if it.get("media_url") or it.get("thumbnail_url")
+                                            ),
+                                            "",
                                         )
                                         if first_img:
                                             avatar_url = first_img
@@ -307,12 +368,12 @@ async def fetch_official_meta_profile(
             except Exception as e:
                 last_error = str(e)
 
-        # Edge discovery: Try querying the user's /media edge directly to see if username is attached to posts
+        # Edge discovery via /media if direct profile query didn't expose username
         if fallback_user_id:
             for media_target in (fallback_user_id, "me"):
                 try:
                     media_resp = await client.get(
-                        f"https://graph.instagram.com/{ver}/{media_target}/media",
+                        f"{graph_media_host}/{ver}/{media_target}/media",
                         params={
                             "fields": "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,username",
                             "limit": "10",
@@ -325,7 +386,11 @@ async def fetch_official_meta_profile(
                         if items:
                             first_item = items[0]
                             discovered_username = first_item.get("username")
-                            first_avatar = first_item.get("media_url") or first_item.get("thumbnail_url") or ""
+                            first_avatar = (
+                                first_item.get("media_url")
+                                or first_item.get("thumbnail_url")
+                                or ""
+                            )
                             if discovered_username:
                                 return {
                                     "igUserId": str(fallback_user_id),
@@ -343,7 +408,6 @@ async def fetch_official_meta_profile(
                 except Exception:
                     pass
 
-    # If fallback_user_id is available from the OAuth code exchange, succeed and bind the account
     if fallback_user_id:
         logger.warning(
             f"Graph API profile queries returned ({last_error}); binding authenticated user_id={fallback_user_id}."
@@ -364,10 +428,8 @@ async def fetch_official_meta_profile(
 
     if last_code == 100 or (last_error and "Unsupported request" in last_error):
         raise RuntimeError(
-            "Meta Graph API Error (code=100: Unsupported request - method type: get). "
-            "To fix this in Meta: (1) Ensure your Instagram account is switched to a Professional (Creator or Business) account in the Instagram app, "
-            "(2) In Meta Dashboard -> API setup with Instagram login -> '2. Generate access tokens', click 'Add account' to register your Instagram account, and "
-            "(3) In '4. Set up Instagram business login', fill in the Deauthorize Callback URL."
+            "Meta Graph API Error (code=100: Unsupported request). Ensure your Instagram account is a Professional (Creator or Business) account, "
+            "or connect via Facebook Login OAuth if the Instagram account is linked to a Facebook Page."
         )
 
     raise RuntimeError(
@@ -403,7 +465,7 @@ async def exchange_for_long_lived_meta_token(
                     "expires_in": int(data.get("expires_in") or 5184000),
                 }
         except Exception as err:
-            logger.warning(f"Long-lived token exchange fallback: {err}")
+            logger.warning(f"Long-lived Instagram token exchange fallback: {err}")
 
         return {
             "access_token": short_lived_token,
@@ -412,13 +474,110 @@ async def exchange_for_long_lived_meta_token(
         }
 
 
+async def exchange_for_long_lived_fb_token(
+    short_lived_token: str,
+    fb_app_id: str,
+    fb_app_secret: str,
+    api_version: str = "v22.0",
+) -> Dict[str, Any]:
+    if not fb_app_id or not fb_app_secret:
+        return {
+            "access_token": short_lived_token,
+            "token_type": "bearer",
+            "expires_in": 5184000,
+        }
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        try:
+            resp = await client.get(
+                f"https://graph.facebook.com/{api_version}/oauth/access_token",
+                params={
+                    "grant_type": "fb_exchange_token",
+                    "client_id": fb_app_id,
+                    "client_secret": fb_app_secret,
+                    "fb_exchange_token": short_lived_token,
+                },
+            )
+            data = resp.json()
+            if resp.status_code == 200 and data.get("access_token"):
+                return {
+                    "access_token": data["access_token"],
+                    "token_type": data.get("token_type", "long_lived"),
+                    "expires_in": int(data.get("expires_in") or 5184000),
+                }
+        except Exception as err:
+            logger.warning(f"Long-lived Facebook token exchange fallback: {err}")
+
+        return {
+            "access_token": short_lived_token,
+            "token_type": "long_lived",
+            "expires_in": 5184000,
+        }
+
+
+def _build_sealed_account_response(
+    profile: Dict[str, Any],
+    access_token: str,
+    token_type: str,
+    expires_in: int,
+    granted_scopes: List[str],
+    oauth_flow: str,
+    fb_page_id: str = "",
+    fb_page_name: str = "",
+) -> Dict[str, Any]:
+    ver = META_CONFIG.get("apiVersion", "v22.0")
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+    ).isoformat()
+    session_payload = {
+        "provider": "official_meta",
+        "oauth_flow": oauth_flow,
+        "access_token": access_token,
+        "token_type": token_type,
+        "ig_user_id": profile["igUserId"],
+        "app_scoped_id": profile["appScopedId"],
+        "fb_page_id": fb_page_id,
+        "fb_page_name": fb_page_name,
+        "username": profile["username"],
+        "account_type": profile["accountType"],
+        "granted_scopes": granted_scopes,
+        "expires_at": expires_at,
+        "api_version": ver,
+        "obtained_at": int(time.time()),
+    }
+    encrypted_session = CIPHER.encrypt_session(session_payload)
+    OFFICIAL_ACCOUNT_TOKENS[profile["igUserId"]] = encrypted_session
+    OFFICIAL_ACCOUNT_TOKENS[profile["username"]] = encrypted_session
+    flow_label = "Facebook Login" if oauth_flow == "facebook_login" else "Instagram Login"
+
+    return {
+        "username": profile["username"],
+        "fullName": profile["fullName"],
+        "avatarUrl": profile["avatarUrl"],
+        "followers": profile["followers"],
+        "following": profile["following"],
+        "postsCount": profile["postsCount"],
+        "biography": profile.get("biography", ""),
+        "status": "authorized",
+        "authProvider": "official_meta",
+        "oauthFlow": oauth_flow,
+        "igUserId": profile["igUserId"],
+        "fbPageId": fb_page_id,
+        "accountType": profile["accountType"],
+        "grantedScopes": ",".join(granted_scopes),
+        "deviceModel": f"Official Meta Graph API ({ver} · {flow_label})",
+        "encryptedSession": encrypted_session,
+        "sessionValidUntil": expires_at,
+        "cipherInfo": "AES-256-GCM (Official Meta Long-Lived OAuth Token)",
+    }
+
+
 # ============================================================================
 # FastAPI Application
 # ============================================================================
 app = FastAPI(
-    title="InstaPulse Official Meta Instagram Graph API & OAuth 2.0 Engine",
-    version="3.0.0",
-    description="Official Meta Instagram Graph API, OAuth 2.0, Content Publishing, Comments, DMs & Real-Time Webhooks",
+    title="InstaPulse Official Meta Instagram Graph API & Dual OAuth 2.0 Engine",
+    version="4.0.0",
+    description="Official Meta Instagram Graph API, Dual OAuth 2.0 (Instagram Login & Facebook Login), Content Publishing, Comments, DMs & Real-Time Webhooks",
 )
 
 if hasattr(app, "_telemetry") and isinstance(getattr(app, "_telemetry"), dict):
@@ -433,24 +592,30 @@ if hasattr(app, "_native_telemetry"):
 class MetaConfigUpdateRequest(BaseModel):
     appId: Optional[str] = None
     appSecret: Optional[str] = None
+    fbAppId: Optional[str] = None
+    fbAppSecret: Optional[str] = None
     redirectUri: Optional[str] = None
+    fbRedirectUri: Optional[str] = None
     webhookCallbackUrl: Optional[str] = None
     webhookVerifyToken: Optional[str] = None
     apiVersion: Optional[str] = None
     appMode: Optional[str] = None
     oauthHost: Optional[str] = None
     scopes: Optional[List[str]] = None
+    fbScopes: Optional[List[str]] = None
 
 
 class MetaOAuthExchangeRequest(BaseModel):
     code: str
     state: Optional[str] = ""
     redirectUri: Optional[str] = ""
+    provider: Optional[str] = "instagram_login"
     scopes: Optional[List[str]] = None
 
 
 class MetaConnectTokenRequest(BaseModel):
     accessToken: str
+    oauthFlow: Optional[str] = "instagram_login"
     grantedScopes: Optional[List[str]] = None
     concurrencyLimit: Optional[int] = 4
 
@@ -573,14 +738,14 @@ class ExecuteTaskRequest(BaseModel):
 # Health & Engine Status Endpoints
 # ============================================================================
 @app.get("/api/meta/health")
-@app.get("/api/aiograpi/health")
-@app.get("/api/aiograpi/status")
+@app.get("/api/meta/status")
 async def get_engine_health() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "engine": "Official Meta Instagram Graph API & OAuth 2.0",
+        "engine": "Official Meta Instagram Graph API & Dual OAuth 2.0",
         "metaGraphApiVersion": META_CONFIG.get("apiVersion", "v22.0"),
         "metaAppConfigured": bool(META_CONFIG.get("appId")),
+        "metaFbAppConfigured": bool(META_CONFIG.get("fbAppId") or META_CONFIG.get("appId")),
         "activeOfficialTokens": len(OFFICIAL_ACCOUNT_TOKENS),
         "automationRulesCount": len(AUTOMATION_RULES),
         "cipher": "AES-256-GCM (cryptography.hazmat.primitives.ciphers.aead.AESGCM)",
@@ -602,8 +767,14 @@ async def update_meta_api_config(req: MetaConfigUpdateRequest) -> JSONResponse:
         META_CONFIG["appId"] = req.appId.strip()
     if req.appSecret is not None and req.appSecret.strip() and not req.appSecret.startswith("****"):
         META_CONFIG["appSecret"] = req.appSecret.strip()
+    if req.fbAppId is not None:
+        META_CONFIG["fbAppId"] = req.fbAppId.strip()
+    if req.fbAppSecret is not None and req.fbAppSecret.strip() and not req.fbAppSecret.startswith("****"):
+        META_CONFIG["fbAppSecret"] = req.fbAppSecret.strip()
     if req.redirectUri is not None and req.redirectUri.strip():
         META_CONFIG["redirectUri"] = req.redirectUri.strip()
+    if req.fbRedirectUri is not None and req.fbRedirectUri.strip():
+        META_CONFIG["fbRedirectUri"] = req.fbRedirectUri.strip()
     if req.webhookCallbackUrl is not None and req.webhookCallbackUrl.strip():
         META_CONFIG["webhookCallbackUrl"] = req.webhookCallbackUrl.strip()
     if req.webhookVerifyToken is not None and req.webhookVerifyToken.strip():
@@ -619,6 +790,8 @@ async def update_meta_api_config(req: MetaConfigUpdateRequest) -> JSONResponse:
         META_CONFIG["oauthHost"] = req.oauthHost
     if req.scopes is not None and len(req.scopes) > 0:
         META_CONFIG["scopes"] = [s.strip() for s in req.scopes if s.strip()]
+    if req.fbScopes is not None and len(req.fbScopes) > 0:
+        META_CONFIG["fbScopes"] = [s.strip() for s in req.fbScopes if s.strip()]
 
     save_meta_config(META_CONFIG)
     return JSONResponse(
@@ -626,7 +799,7 @@ async def update_meta_api_config(req: MetaConfigUpdateRequest) -> JSONResponse:
         content={
             "saved": True,
             "config": sanitize_meta_config(META_CONFIG),
-            "message": "Meta API configuration encrypted and saved on the backend.",
+            "message": "Official Meta OAuth configuration encrypted and saved on the backend.",
         },
     )
 
@@ -636,53 +809,65 @@ async def test_meta_api_config() -> JSONResponse:
     ver = META_CONFIG.get("apiVersion", "v22.0")
     app_id = META_CONFIG.get("appId", "").strip()
     app_secret = META_CONFIG.get("appSecret", "").strip()
+    fb_app_id = (META_CONFIG.get("fbAppId") or app_id).strip()
+    fb_app_secret = (META_CONFIG.get("fbAppSecret") or app_secret).strip()
     redirect_uri = META_CONFIG.get("redirectUri", "").strip()
+    fb_redirect_uri = META_CONFIG.get("fbRedirectUri", "").strip()
     webhook_url = META_CONFIG.get("webhookCallbackUrl", "").strip()
 
     checks: List[Dict[str, Any]] = []
     async with httpx.AsyncClient(timeout=12.0) as client:
-        try:
-            ping_resp = await client.get(f"https://graph.instagram.com/{ver}/me")
-            reachable = ping_resp.status_code in (200, 400, 401)
-            checks.append(
-                {
-                    "name": f"Meta Graph API Host (graph.instagram.com/{ver})",
-                    "passed": reachable,
-                    "detail": f"Reachable (HTTP {ping_resp.status_code})",
-                }
-            )
-        except Exception as exc:
-            checks.append(
-                {
-                    "name": f"Meta Graph API Host (graph.instagram.com/{ver})",
-                    "passed": False,
-                    "detail": f"Network error: {exc}",
-                }
-            )
-
-        if app_id and app_secret:
-            checks.append(
-                {
-                    "name": "Instagram App ID & Encrypted App Secret",
-                    "passed": True,
-                    "detail": f"App ID {app_id} paired with AES-256-GCM stored App Secret.",
-                }
-            )
-        else:
-            checks.append(
-                {
-                    "name": "Instagram App ID & Encrypted App Secret",
-                    "passed": False,
-                    "detail": "Enter both Instagram App ID and App Secret to enable OAuth code exchange.",
-                }
-            )
+        for label, host in [
+            (f"Instagram Graph Host (graph.instagram.com/{ver})", f"https://graph.instagram.com/{ver}/me"),
+            (f"Facebook Graph Host (graph.facebook.com/{ver})", f"https://graph.facebook.com/{ver}/me"),
+        ]:
+            try:
+                ping_resp = await client.get(host)
+                reachable = ping_resp.status_code in (200, 400, 401)
+                checks.append(
+                    {
+                        "name": label,
+                        "passed": reachable,
+                        "detail": f"Reachable (HTTP {ping_resp.status_code})",
+                    }
+                )
+            except Exception as exc:
+                checks.append(
+                    {
+                        "name": label,
+                        "passed": False,
+                        "detail": f"Network error: {exc}",
+                    }
+                )
 
     checks.append(
         {
-            "name": "OAuth Redirect URI",
-            "passed": redirect_uri.startswith("http")
-            and "/auth/instagram/callback" in redirect_uri,
-            "detail": redirect_uri or "Missing Redirect URI",
+            "name": "Instagram Login OAuth Credentials",
+            "passed": bool(app_id and app_secret),
+            "detail": (
+                f"App ID {app_id} paired with AES-256-GCM App Secret."
+                if (app_id and app_secret)
+                else "Enter Instagram App ID and App Secret to enable Instagram Login OAuth."
+            ),
+        }
+    )
+    checks.append(
+        {
+            "name": "Facebook Login OAuth Credentials",
+            "passed": bool(fb_app_id and fb_app_secret),
+            "detail": (
+                f"App ID {fb_app_id} ready for Facebook Login & Page Discovery."
+                if (fb_app_id and fb_app_secret)
+                else "Enter Facebook App ID & Secret (or Instagram App credentials) to enable Facebook Login OAuth."
+            ),
+        }
+    )
+    checks.append(
+        {
+            "name": "Instagram & Facebook Callback URIs",
+            "passed": "/auth/instagram/callback" in redirect_uri
+            and "/auth/facebook/callback" in fb_redirect_uri,
+            "detail": f"{redirect_uri} | {fb_redirect_uri}",
         }
     )
     checks.append(
@@ -694,7 +879,7 @@ async def test_meta_api_config() -> JSONResponse:
         }
     )
 
-    overall_ok = all(c["passed"] for c in checks[:1])
+    overall_ok = all(c["passed"] for c in checks[:2])
     return JSONResponse(
         status_code=200,
         content={
@@ -707,10 +892,9 @@ async def test_meta_api_config() -> JSONResponse:
 
 
 # ============================================================================
-# Official Instagram OAuth 2.0 Authorization URL, Code Exchange & Token Connect
+# Dual Official Meta OAuth 2.0 Authorization URL, Code Exchange & Token Connect
 # ============================================================================
-OAUTH_STATE_REDIRECT_MAP: Dict[str, str] = {}
-LAST_OAUTH_REDIRECT_URI: str = ""
+OAUTH_STATE_REDIRECT_MAP: Dict[str, Dict[str, str]] = {}
 
 
 def normalize_oauth_redirect_uri(uri: str) -> str:
@@ -731,67 +915,221 @@ def normalize_oauth_redirect_uri(uri: str) -> str:
 async def get_meta_oauth_url(
     redirect_uri: Optional[str] = Query(default=""),
     scopes: Optional[str] = Query(default=""),
+    provider: Optional[str] = Query(default=""),
+    state: Optional[str] = Query(default=""),
 ) -> JSONResponse:
-    global LAST_OAUTH_REDIRECT_URI
-    app_id = META_CONFIG.get("appId", "").strip()
-    if not app_id:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "error": (
-                    "Instagram App ID is not configured yet. Open 'Meta API Configuration' to enter your Instagram App ID & App Secret, "
-                    "or connect directly using an Instagram Tester Access Token."
-                )
-            },
-        )
-
-    configured_redirect = normalize_oauth_redirect_uri(
-        META_CONFIG.get("redirectUri", "")
+    flow = (
+        provider.strip()
+        if provider and provider.strip() in ("instagram_login", "facebook_login")
+        else META_CONFIG.get("oauthHost", "instagram_login")
     )
-    requested_redirect = normalize_oauth_redirect_uri(redirect_uri or "")
+    ver = META_CONFIG.get("apiVersion", "v22.0")
 
-    # Prefer the user's configured non-localhost redirectUri if saved, otherwise the browser's requested redirectUri
-    if (
-        configured_redirect
-        and "localhost" not in configured_redirect
-        and "127.0.0.1" not in configured_redirect
-    ):
-        resolved_redirect = configured_redirect
-    elif requested_redirect:
-        resolved_redirect = requested_redirect
+    if flow == "facebook_login":
+        app_id = (META_CONFIG.get("fbAppId") or META_CONFIG.get("appId") or "").strip()
+        if not app_id:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": (
+                        "Facebook App ID is not configured yet. Open 'OAuth & Webhooks' to enter your Facebook App ID & Secret "
+                        "(or Instagram App ID), or connect via Tester Access Token."
+                    )
+                },
+            )
+        configured_redirect = normalize_oauth_redirect_uri(
+            META_CONFIG.get("fbRedirectUri", "")
+        )
+        default_scopes = META_CONFIG.get("fbScopes", FACEBOOK_LOGIN_DEFAULT_SCOPES)
     else:
-        resolved_redirect = configured_redirect
+        app_id = META_CONFIG.get("appId", "").strip()
+        if not app_id:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": (
+                        "Instagram App ID is not configured yet. Open 'OAuth & Webhooks' to enter your Instagram App ID & App Secret, "
+                        "or connect directly using an Instagram Tester Access Token."
+                    )
+                },
+            )
+        configured_redirect = normalize_oauth_redirect_uri(
+            META_CONFIG.get("redirectUri", "")
+        )
+        default_scopes = META_CONFIG.get("scopes", INSTAGRAM_LOGIN_DEFAULT_SCOPES)
+
+    requested_redirect = normalize_oauth_redirect_uri(redirect_uri or "")
+    # Prefer the exact runtime redirect_uri passed from the request origin (via server.ts), falling back to saved config.
+    resolved_redirect = requested_redirect or configured_redirect
 
     scope_list = (
         [s.strip() for s in scopes.split(",") if s.strip()]
         if scopes
-        else META_CONFIG.get("scopes", OFFICIAL_DEFAULT_SCOPES)
+        else default_scopes
     )
-    state = secrets.token_urlsafe(16)
-    OAUTH_STATE_REDIRECT_MAP[state] = resolved_redirect
-    LAST_OAUTH_REDIRECT_URI = resolved_redirect
+    resolved_state = (state or "").strip() or secrets.token_urlsafe(24)
+    OAUTH_STATE_REDIRECT_MAP[resolved_state] = {
+        "redirectUri": resolved_redirect,
+        "provider": flow,
+    }
+    if len(OAUTH_STATE_REDIRECT_MAP) > 500:
+        oldest_key = next(iter(OAUTH_STATE_REDIRECT_MAP))
+        OAUTH_STATE_REDIRECT_MAP.pop(oldest_key, None)
 
-    params = urlencode(
-        {
-            "enable_fb_login": "0",
-            "force_authentication": "1",
-            "client_id": app_id,
-            "redirect_uri": resolved_redirect,
-            "response_type": "code",
-            "scope": ",".join(scope_list),
-            "state": state,
-        }
-    )
-    auth_url = f"https://www.instagram.com/oauth/authorize?{params}"
+    if flow == "facebook_login":
+        params = urlencode(
+            {
+                "client_id": app_id,
+                "redirect_uri": resolved_redirect,
+                "response_type": "code",
+                "scope": ",".join(scope_list),
+                "state": resolved_state,
+                "auth_type": "rerequest",
+            }
+        )
+        auth_url = f"https://www.facebook.com/{ver}/dialog/oauth?{params}"
+    else:
+        params = urlencode(
+            {
+                "enable_fb_login": "0",
+                "force_authentication": "1",
+                "client_id": app_id,
+                "redirect_uri": resolved_redirect,
+                "response_type": "code",
+                "scope": ",".join(scope_list),
+                "state": resolved_state,
+            }
+        )
+        auth_url = f"https://www.instagram.com/oauth/authorize?{params}"
 
     return JSONResponse(
         status_code=200,
         content={
             "url": auth_url,
+            "provider": flow,
             "redirectUri": resolved_redirect,
             "scopes": scope_list,
-            "state": state,
+            "state": resolved_state,
             "appMode": META_CONFIG.get("appMode", "development"),
+        },
+    )
+
+
+async def _exchange_facebook_login_code(
+    clean_code: str,
+    redirect_uri: str,
+    requested_scopes: List[str],
+) -> JSONResponse:
+    ver = META_CONFIG.get("apiVersion", "v22.0")
+    fb_app_id = (META_CONFIG.get("fbAppId") or META_CONFIG.get("appId") or "").strip()
+    fb_app_secret = (
+        META_CONFIG.get("fbAppSecret") or META_CONFIG.get("appSecret") or ""
+    ).strip()
+
+    if not fb_app_id or not fb_app_secret:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": "Facebook App ID and App Secret must be configured on the backend to exchange Facebook Login OAuth codes."
+            },
+        )
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        token_resp = await client.get(
+            f"https://graph.facebook.com/{ver}/oauth/access_token",
+            params={
+                "client_id": fb_app_id,
+                "client_secret": fb_app_secret,
+                "redirect_uri": redirect_uri,
+                "code": clean_code,
+            },
+        )
+        token_data = token_resp.json()
+        if token_resp.status_code >= 400 or "error" in token_data or not token_data.get("access_token"):
+            err_msg = (token_data.get("error") or {}).get(
+                "message"
+            ) or f"Facebook OAuth token exchange failed (HTTP {token_resp.status_code})"
+            return JSONResponse(
+                status_code=400,
+                content={"error": f"{err_msg} (redirect_uri sent: {redirect_uri})"},
+            )
+
+        short_fb_token = str(token_data["access_token"])
+
+    long_fb_info = await exchange_for_long_lived_fb_token(
+        short_fb_token, fb_app_id, fb_app_secret, api_version=ver
+    )
+    long_fb_token = long_fb_info["access_token"]
+    expires_in = int(long_fb_info.get("expires_in") or 5184000)
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        pages_resp = await client.get(
+            f"https://graph.facebook.com/{ver}/me/accounts",
+            params={
+                "fields": "id,name,access_token,instagram_business_account{id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website}",
+                "limit": "50",
+                "access_token": long_fb_token,
+            },
+        )
+        pages_data = pages_resp.json()
+        if pages_resp.status_code >= 400 or "error" in pages_data:
+            err_msg = (pages_data.get("error") or {}).get(
+                "message"
+            ) or f"Failed to query linked Facebook Pages & Instagram Business accounts (HTTP {pages_resp.status_code})"
+            return JSONResponse(status_code=400, content={"error": err_msg})
+
+    discovered_accounts: List[Dict[str, Any]] = []
+    for page in pages_data.get("data", []):
+        ig_biz = page.get("instagram_business_account")
+        if not isinstance(ig_biz, dict) or not ig_biz.get("id"):
+            continue
+
+        ig_id = str(ig_biz["id"])
+        uname = str(ig_biz.get("username") or f"ig_{ig_id}").strip().lower()
+        profile = {
+            "igUserId": ig_id,
+            "appScopedId": ig_id,
+            "username": uname,
+            "fullName": str(ig_biz.get("name") or f"@{uname}"),
+            "accountType": "BUSINESS",
+            "avatarUrl": str(ig_biz.get("profile_picture_url") or ""),
+            "followers": int(ig_biz.get("followers_count") or 0),
+            "following": int(ig_biz.get("follows_count") or 0),
+            "postsCount": int(ig_biz.get("media_count") or 0),
+            "biography": str(ig_biz.get("biography") or ""),
+            "website": str(ig_biz.get("website") or ""),
+        }
+        page_token = str(page.get("access_token") or long_fb_token)
+        sealed = _build_sealed_account_response(
+            profile=profile,
+            access_token=page_token,
+            token_type=long_fb_info.get("token_type", "long_lived"),
+            expires_in=expires_in,
+            granted_scopes=requested_scopes,
+            oauth_flow="facebook_login",
+            fb_page_id=str(page.get("id") or ""),
+            fb_page_name=str(page.get("name") or ""),
+        )
+        discovered_accounts.append(sealed)
+
+    if not discovered_accounts:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": (
+                    "Facebook Login succeeded, but no Facebook Page with a linked Instagram Professional/Business account was returned. "
+                    "In Facebook Login, select the Facebook Page connected to your Instagram Business account and grant pages_show_list + instagram_basic."
+                )
+            },
+        )
+
+    primary = discovered_accounts[0]
+    return JSONResponse(
+        status_code=200,
+        content={
+            **primary,
+            "accounts": discovered_accounts,
+            "discoveredCount": len(discovered_accounts),
         },
     )
 
@@ -802,28 +1140,35 @@ async def exchange_meta_oauth_code(req: MetaOAuthExchangeRequest) -> JSONRespons
     if clean_code.endswith("#_"):
         clean_code = clean_code[:-2]
 
+    state_key = (req.state or "").strip()
+    state_entry = OAUTH_STATE_REDIRECT_MAP.pop(state_key, None) if state_key else None
+    provider = (
+        (state_entry or {}).get("provider")
+        or req.provider
+        or "instagram_login"
+    )
+    redirect_uri = normalize_oauth_redirect_uri(
+        (state_entry or {}).get("redirectUri")
+        or req.redirectUri
+        or (
+            META_CONFIG.get("fbRedirectUri", "")
+            if provider == "facebook_login"
+            else META_CONFIG.get("redirectUri", "")
+        )
+    )
+
+    if provider == "facebook_login":
+        fb_scopes = req.scopes or META_CONFIG.get(
+            "fbScopes", FACEBOOK_LOGIN_DEFAULT_SCOPES
+        )
+        try:
+            return await _exchange_facebook_login_code(clean_code, redirect_uri, fb_scopes)
+        except Exception as exc:
+            logger.warning(f"Facebook Login OAuth exchange warning: {exc}")
+            return JSONResponse(status_code=400, content={"error": str(exc)})
+
     app_id = META_CONFIG.get("appId", "").strip()
     app_secret = META_CONFIG.get("appSecret", "").strip()
-
-    state_key = (req.state or "").strip()
-    configured_redirect = normalize_oauth_redirect_uri(
-        META_CONFIG.get("redirectUri", "")
-    )
-    req_redirect = normalize_oauth_redirect_uri(req.redirectUri or "")
-
-    if state_key and state_key in OAUTH_STATE_REDIRECT_MAP:
-        redirect_uri = OAUTH_STATE_REDIRECT_MAP.pop(state_key)
-    elif LAST_OAUTH_REDIRECT_URI:
-        redirect_uri = LAST_OAUTH_REDIRECT_URI
-    elif (
-        configured_redirect
-        and "localhost" not in configured_redirect
-        and "127.0.0.1" not in configured_redirect
-    ):
-        redirect_uri = configured_redirect
-    else:
-        redirect_uri = req_redirect or configured_redirect
-
     if not app_id or not app_secret:
         return JSONResponse(
             status_code=400,
@@ -832,9 +1177,7 @@ async def exchange_meta_oauth_code(req: MetaOAuthExchangeRequest) -> JSONRespons
             },
         )
 
-    logger.info(
-        f"Exchanging Instagram OAuth code with redirect_uri={redirect_uri}"
-    )
+    logger.info(f"Exchanging Instagram Login OAuth code with redirect_uri={redirect_uri}")
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -881,7 +1224,7 @@ async def exchange_meta_oauth_code(req: MetaOAuthExchangeRequest) -> JSONRespons
                 ]
             else:
                 granted_scopes = req.scopes or META_CONFIG.get(
-                    "scopes", OFFICIAL_DEFAULT_SCOPES
+                    "scopes", INSTAGRAM_LOGIN_DEFAULT_SCOPES
                 )
 
         long_token_info = await exchange_for_long_lived_meta_token(
@@ -892,48 +1235,24 @@ async def exchange_meta_oauth_code(req: MetaOAuthExchangeRequest) -> JSONRespons
         user_id_from_exchange = str(entry.get("user_id") or "")
 
         profile = await fetch_official_meta_profile(
-            final_token, fallback_user_id=user_id_from_exchange
+            final_token,
+            fallback_user_id=user_id_from_exchange,
+            oauth_flow="instagram_login",
         )
-        expires_at = (
-            datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        ).isoformat()
-
-        session_payload = {
-            "provider": "official_meta",
-            "access_token": final_token,
-            "token_type": long_token_info.get("token_type", "long_lived"),
-            "ig_user_id": profile["igUserId"],
-            "app_scoped_id": profile["appScopedId"],
-            "username": profile["username"],
-            "account_type": profile["accountType"],
-            "granted_scopes": granted_scopes,
-            "expires_at": expires_at,
-            "api_version": META_CONFIG.get("apiVersion", "v22.0"),
-            "obtained_at": int(time.time()),
-        }
-        encrypted_session = CIPHER.encrypt_session(session_payload)
-        OFFICIAL_ACCOUNT_TOKENS[profile["igUserId"]] = encrypted_session
-        OFFICIAL_ACCOUNT_TOKENS[profile["username"]] = encrypted_session
-
+        sealed = _build_sealed_account_response(
+            profile=profile,
+            access_token=final_token,
+            token_type=long_token_info.get("token_type", "long_lived"),
+            expires_in=expires_in,
+            granted_scopes=granted_scopes,
+            oauth_flow="instagram_login",
+        )
         return JSONResponse(
             status_code=200,
             content={
-                "username": profile["username"],
-                "fullName": profile["fullName"],
-                "avatarUrl": profile["avatarUrl"],
-                "followers": profile["followers"],
-                "following": profile["following"],
-                "postsCount": profile["postsCount"],
-                "biography": profile["biography"],
-                "status": "authorized",
-                "authProvider": "official_meta",
-                "igUserId": profile["igUserId"],
-                "accountType": profile["accountType"],
-                "grantedScopes": ",".join(granted_scopes),
-                "deviceModel": f"Official Meta Graph API ({META_CONFIG.get('apiVersion', 'v22.0')} · {profile['accountType']})",
-                "encryptedSession": encrypted_session,
-                "sessionValidUntil": expires_at,
-                "cipherInfo": "AES-256-GCM (Official Meta Long-Lived OAuth Token)",
+                **sealed,
+                "accounts": [sealed],
+                "discoveredCount": 1,
             },
         )
     except Exception as exc:
@@ -950,61 +1269,115 @@ async def connect_official_meta_token(req: MetaConnectTokenRequest) -> JSONRespo
             content={"error": "Provide a valid Meta Instagram User Access Token."},
         )
 
-    app_secret = META_CONFIG.get("appSecret", "").strip()
-    granted_scopes = (
-        req.grantedScopes
-        if req.grantedScopes and len(req.grantedScopes) > 0
-        else META_CONFIG.get("scopes", OFFICIAL_DEFAULT_SCOPES)
+    flow = (
+        "facebook_login"
+        if (req.oauthFlow == "facebook_login" or raw_token.startswith("EAA"))
+        else "instagram_login"
     )
+    ver = META_CONFIG.get("apiVersion", "v22.0")
 
     try:
+        if flow == "facebook_login":
+            fb_app_id = (
+                META_CONFIG.get("fbAppId") or META_CONFIG.get("appId") or ""
+            ).strip()
+            fb_app_secret = (
+                META_CONFIG.get("fbAppSecret") or META_CONFIG.get("appSecret") or ""
+            ).strip()
+            long_info = await exchange_for_long_lived_fb_token(
+                raw_token, fb_app_id, fb_app_secret, api_version=ver
+            )
+            granted_scopes = (
+                req.grantedScopes
+                if req.grantedScopes and len(req.grantedScopes) > 0
+                else META_CONFIG.get("fbScopes", FACEBOOK_LOGIN_DEFAULT_SCOPES)
+            )
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                pages_resp = await client.get(
+                    f"https://graph.facebook.com/{ver}/me/accounts",
+                    params={
+                        "fields": "id,name,access_token,instagram_business_account{id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website}",
+                        "limit": "50",
+                        "access_token": long_info["access_token"],
+                    },
+                )
+                pages_data = pages_resp.json()
+                discovered: List[Dict[str, Any]] = []
+                for page in pages_data.get("data", []):
+                    ig_biz = page.get("instagram_business_account")
+                    if not isinstance(ig_biz, dict) or not ig_biz.get("id"):
+                        continue
+                    ig_id = str(ig_biz["id"])
+                    uname = str(ig_biz.get("username") or f"ig_{ig_id}").strip().lower()
+                    profile = {
+                        "igUserId": ig_id,
+                        "appScopedId": ig_id,
+                        "username": uname,
+                        "fullName": str(ig_biz.get("name") or f"@{uname}"),
+                        "accountType": "BUSINESS",
+                        "avatarUrl": str(ig_biz.get("profile_picture_url") or ""),
+                        "followers": int(ig_biz.get("followers_count") or 0),
+                        "following": int(ig_biz.get("follows_count") or 0),
+                        "postsCount": int(ig_biz.get("media_count") or 0),
+                        "biography": str(ig_biz.get("biography") or ""),
+                        "website": str(ig_biz.get("website") or ""),
+                    }
+                    discovered.append(
+                        _build_sealed_account_response(
+                            profile=profile,
+                            access_token=str(
+                                page.get("access_token") or long_info["access_token"]
+                            ),
+                            token_type=long_info.get("token_type", "long_lived"),
+                            expires_in=int(long_info.get("expires_in") or 5184000),
+                            granted_scopes=granted_scopes,
+                            oauth_flow="facebook_login",
+                            fb_page_id=str(page.get("id") or ""),
+                            fb_page_name=str(page.get("name") or ""),
+                        )
+                    )
+                if not discovered:
+                    raise RuntimeError(
+                        "No Facebook Page with a linked Instagram Business account was found for this token."
+                    )
+                return JSONResponse(
+                    status_code=200,
+                    content={
+                        **discovered[0],
+                        "accounts": discovered,
+                        "discoveredCount": len(discovered),
+                    },
+                )
+
+        app_secret = META_CONFIG.get("appSecret", "").strip()
+        granted_scopes = (
+            req.grantedScopes
+            if req.grantedScopes and len(req.grantedScopes) > 0
+            else META_CONFIG.get("scopes", INSTAGRAM_LOGIN_DEFAULT_SCOPES)
+        )
         long_token_info = await exchange_for_long_lived_meta_token(
             raw_token, app_secret
         )
         final_token = long_token_info["access_token"]
         expires_in = int(long_token_info.get("expires_in") or 5184000)
 
-        profile = await fetch_official_meta_profile(final_token)
-        expires_at = (
-            datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        ).isoformat()
-
-        session_payload = {
-            "provider": "official_meta",
-            "access_token": final_token,
-            "token_type": long_token_info.get("token_type", "long_lived"),
-            "ig_user_id": profile["igUserId"],
-            "app_scoped_id": profile["appScopedId"],
-            "username": profile["username"],
-            "account_type": profile["accountType"],
-            "granted_scopes": granted_scopes,
-            "expires_at": expires_at,
-            "api_version": META_CONFIG.get("apiVersion", "v22.0"),
-            "obtained_at": int(time.time()),
-        }
-        encrypted_session = CIPHER.encrypt_session(session_payload)
-        OFFICIAL_ACCOUNT_TOKENS[profile["igUserId"]] = encrypted_session
-        OFFICIAL_ACCOUNT_TOKENS[profile["username"]] = encrypted_session
-
+        profile = await fetch_official_meta_profile(
+            final_token, oauth_flow="instagram_login"
+        )
+        sealed = _build_sealed_account_response(
+            profile=profile,
+            access_token=final_token,
+            token_type=long_token_info.get("token_type", "long_lived"),
+            expires_in=expires_in,
+            granted_scopes=granted_scopes,
+            oauth_flow="instagram_login",
+        )
         return JSONResponse(
             status_code=200,
             content={
-                "username": profile["username"],
-                "fullName": profile["fullName"],
-                "avatarUrl": profile["avatarUrl"],
-                "followers": profile["followers"],
-                "following": profile["following"],
-                "postsCount": profile["postsCount"],
-                "biography": profile["biography"],
-                "status": "authorized",
-                "authProvider": "official_meta",
-                "igUserId": profile["igUserId"],
-                "accountType": profile["accountType"],
-                "grantedScopes": ",".join(granted_scopes),
-                "deviceModel": f"Official Meta Graph API ({META_CONFIG.get('apiVersion', 'v22.0')} · {profile['accountType']})",
-                "encryptedSession": encrypted_session,
-                "sessionValidUntil": expires_at,
-                "cipherInfo": "AES-256-GCM (Official Meta Long-Lived OAuth Token)",
+                **sealed,
+                "accounts": [sealed],
+                "discoveredCount": 1,
             },
         )
     except Exception as exc:
@@ -1017,6 +1390,45 @@ async def refresh_official_meta_token(req: MetaTokenRefreshRequest) -> JSONRespo
     try:
         payload = _extract_meta_token_payload(req.encryptedSession)
         current_token = payload["access_token"]
+        oauth_flow = payload.get("oauth_flow", "instagram_login")
+        ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+
+        if oauth_flow == "facebook_login":
+            fb_app_id = (
+                META_CONFIG.get("fbAppId") or META_CONFIG.get("appId") or ""
+            ).strip()
+            fb_app_secret = (
+                META_CONFIG.get("fbAppSecret") or META_CONFIG.get("appSecret") or ""
+            ).strip()
+            refreshed = await exchange_for_long_lived_fb_token(
+                current_token, fb_app_id, fb_app_secret, api_version=ver
+            )
+            new_token = refreshed["access_token"]
+            expires_in = int(refreshed.get("expires_in") or 5184000)
+            expires_at = (
+                datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+            ).isoformat()
+            payload["access_token"] = new_token
+            payload["expires_at"] = expires_at
+            payload["refreshed_at"] = int(time.time())
+            encrypted_session = CIPHER.encrypt_session(payload)
+            ig_id = str(payload.get("ig_user_id") or "")
+            uname = str(payload.get("username") or "")
+            if ig_id:
+                OFFICIAL_ACCOUNT_TOKENS[ig_id] = encrypted_session
+            if uname:
+                OFFICIAL_ACCOUNT_TOKENS[uname] = encrypted_session
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "refreshed": True,
+                    "encryptedSession": encrypted_session,
+                    "sessionValidUntil": expires_at,
+                    "expiresInSeconds": expires_in,
+                    "message": f"Refreshed long-lived Facebook Login OAuth token (valid until {expires_at[:10]}).",
+                },
+            )
+
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(
                 "https://graph.instagram.com/refresh_access_token",
@@ -1070,10 +1482,14 @@ async def sync_official_meta_profile(req: MetaProfileSyncRequest) -> JSONRespons
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+        oauth_flow = payload.get("oauth_flow", "instagram_login")
         fallback_id = req.fallbackUserId or str(payload.get("ig_user_id") or "")
 
         prof = await fetch_official_meta_profile(
-            access_token, api_version=ver, fallback_user_id=fallback_id
+            access_token,
+            api_version=ver,
+            fallback_user_id=fallback_id,
+            oauth_flow=oauth_flow,
         )
 
         new_uname = prof.get("username")
@@ -1150,14 +1566,15 @@ async def list_official_meta_media(req: MetaMediaListRequest) -> JSONResponse:
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
-        target_node = payload.get("app_scoped_id") or payload.get("ig_user_id") or "me"
+        graph_host = _graph_base_for_payload(payload)
+        target_node = _target_node_for_payload(payload)
         fields = (
             "id,caption,media_type,media_product_type,media_url,thumbnail_url,"
             "permalink,timestamp,like_count,comments_count"
         )
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(
-                f"https://graph.instagram.com/{ver}/{target_node}/media",
+                f"{graph_host}/{ver}/{target_node}/media",
                 params={
                     "fields": fields,
                     "limit": max(1, min(50, req.limit or 15)),
@@ -1194,6 +1611,7 @@ async def list_official_meta_media(req: MetaMediaListRequest) -> JSONResponse:
 
 async def _wait_for_media_container_ready(
     client: httpx.AsyncClient,
+    graph_host: str,
     ver: str,
     creation_id: str,
     access_token: str,
@@ -1201,7 +1619,7 @@ async def _wait_for_media_container_ready(
 ) -> None:
     for _ in range(max_attempts):
         status_resp = await client.get(
-            f"https://graph.instagram.com/{ver}/{creation_id}",
+            f"{graph_host}/{ver}/{creation_id}",
             params={"fields": "status_code,status", "access_token": access_token},
         )
         status_data = status_resp.json()
@@ -1219,7 +1637,8 @@ async def publish_official_meta_media(req: MetaPublishMediaRequest) -> JSONRespo
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
-        target_node = payload.get("app_scoped_id") or payload.get("ig_user_id") or "me"
+        graph_host = _graph_base_for_payload(payload)
+        target_node = _target_node_for_payload(payload)
         media_type = req.mediaType.upper().strip()
         caption = (req.caption or "").strip()
 
@@ -1247,7 +1666,7 @@ async def publish_official_meta_media(req: MetaPublishMediaRequest) -> JSONRespo
                         child_params["image_url"] = item_url
 
                     c_resp = await client.post(
-                        f"https://graph.instagram.com/{ver}/{target_node}/media",
+                        f"{graph_host}/{ver}/{target_node}/media",
                         data=child_params,
                     )
                     c_data = c_resp.json()
@@ -1262,11 +1681,11 @@ async def publish_official_meta_media(req: MetaPublishMediaRequest) -> JSONRespo
 
                 for cid in child_ids:
                     await _wait_for_media_container_ready(
-                        client, ver, cid, access_token
+                        client, graph_host, ver, cid, access_token
                     )
 
                 container_resp = await client.post(
-                    f"https://graph.instagram.com/{ver}/{target_node}/media",
+                    f"{graph_host}/{ver}/{target_node}/media",
                     data={
                         "media_type": "CAROUSEL",
                         "children": ",".join(child_ids),
@@ -1284,7 +1703,7 @@ async def publish_official_meta_media(req: MetaPublishMediaRequest) -> JSONRespo
                         },
                     )
                 container_resp = await client.post(
-                    f"https://graph.instagram.com/{ver}/{target_node}/media",
+                    f"{graph_host}/{ver}/{target_node}/media",
                     data={
                         "media_type": "REELS" if media_type == "REELS" else "VIDEO",
                         "video_url": video_url,
@@ -1303,7 +1722,7 @@ async def publish_official_meta_media(req: MetaPublishMediaRequest) -> JSONRespo
                         },
                     )
                 container_resp = await client.post(
-                    f"https://graph.instagram.com/{ver}/{target_node}/media",
+                    f"{graph_host}/{ver}/{target_node}/media",
                     data={
                         "image_url": image_url,
                         "caption": caption,
@@ -1320,11 +1739,11 @@ async def publish_official_meta_media(req: MetaPublishMediaRequest) -> JSONRespo
 
             creation_id = str(container_data["id"])
             await _wait_for_media_container_ready(
-                client, ver, creation_id, access_token
+                client, graph_host, ver, creation_id, access_token
             )
 
             pub_resp = await client.post(
-                f"https://graph.instagram.com/{ver}/{target_node}/media_publish",
+                f"{graph_host}/{ver}/{target_node}/media_publish",
                 data={
                     "creation_id": creation_id,
                     "access_token": access_token,
@@ -1361,10 +1780,11 @@ async def list_official_meta_comments(req: MetaCommentsListRequest) -> JSONRespo
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+        graph_host = _graph_base_for_payload(payload)
         fields = "id,text,username,timestamp,like_count,hidden,from"
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(
-                f"https://graph.instagram.com/{ver}/{req.mediaId}/comments",
+                f"{graph_host}/{ver}/{req.mediaId}/comments",
                 params={"fields": fields, "access_token": access_token},
             )
             data = resp.json()
@@ -1400,9 +1820,10 @@ async def reply_official_meta_comment(req: MetaCommentReplyRequest) -> JSONRespo
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+        graph_host = _graph_base_for_payload(payload)
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
-                f"https://graph.instagram.com/{ver}/{req.commentId}/replies",
+                f"{graph_host}/{ver}/{req.commentId}/replies",
                 data={"message": req.message.strip(), "access_token": access_token},
             )
             data = resp.json()
@@ -1430,9 +1851,10 @@ async def hide_official_meta_comment(req: MetaCommentHideRequest) -> JSONRespons
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+        graph_host = _graph_base_for_payload(payload)
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
-                f"https://graph.instagram.com/{ver}/{req.commentId}",
+                f"{graph_host}/{ver}/{req.commentId}",
                 params={
                     "hide": "true" if req.hide else "false",
                     "access_token": access_token,
@@ -1463,9 +1885,10 @@ async def delete_official_meta_comment(req: MetaCommentDeleteRequest) -> JSONRes
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+        graph_host = _graph_base_for_payload(payload)
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.delete(
-                f"https://graph.instagram.com/{ver}/{req.commentId}",
+                f"{graph_host}/{ver}/{req.commentId}",
                 params={"access_token": access_token},
             )
             data = resp.json()
@@ -1495,10 +1918,15 @@ async def send_comment_to_dm_private_reply(
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
-        target_node = payload.get("app_scoped_id") or payload.get("ig_user_id") or "me"
+        graph_host = _graph_base_for_payload(payload)
+        target_node = (
+            payload.get("fb_page_id")
+            if payload.get("oauth_flow") == "facebook_login" and payload.get("fb_page_id")
+            else _target_node_for_payload(payload)
+        )
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
-                f"https://graph.instagram.com/{ver}/{target_node}/messages",
+                f"{graph_host}/{ver}/{target_node}/messages",
                 headers={"Authorization": f"Bearer {access_token}"},
                 json={
                     "recipient": {"comment_id": req.commentId.strip()},
@@ -1536,11 +1964,16 @@ async def list_official_meta_conversations(
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
-        target_node = payload.get("app_scoped_id") or payload.get("ig_user_id") or "me"
+        graph_host = _graph_base_for_payload(payload)
+        target_node = (
+            payload.get("fb_page_id")
+            if payload.get("oauth_flow") == "facebook_login" and payload.get("fb_page_id")
+            else _target_node_for_payload(payload)
+        )
         fields = "id,updated_time,participants,messages.limit(10){id,message,from,to,created_time}"
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(
-                f"https://graph.instagram.com/{ver}/{target_node}/conversations",
+                f"{graph_host}/{ver}/{target_node}/conversations",
                 params={
                     "platform": "instagram",
                     "fields": fields,
@@ -1605,10 +2038,15 @@ async def send_official_meta_direct_message(
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
-        target_node = payload.get("app_scoped_id") or payload.get("ig_user_id") or "me"
+        graph_host = _graph_base_for_payload(payload)
+        target_node = (
+            payload.get("fb_page_id")
+            if payload.get("oauth_flow") == "facebook_login" and payload.get("fb_page_id")
+            else _target_node_for_payload(payload)
+        )
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
-                f"https://graph.instagram.com/{ver}/{target_node}/messages",
+                f"{graph_host}/{ver}/{target_node}/messages",
                 headers={"Authorization": f"Bearer {access_token}"},
                 json={
                     "recipient": {"id": req.recipientId.strip()},
@@ -1646,7 +2084,8 @@ async def get_official_meta_insights(req: MetaInsightsRequest) -> JSONResponse:
         payload = _extract_meta_token_payload(req.encryptedSession)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
-        target_node = payload.get("app_scoped_id") or payload.get("ig_user_id") or "me"
+        graph_host = _graph_base_for_payload(payload)
+        target_node = _target_node_for_payload(payload)
 
         metrics_list = [
             "reach",
@@ -1663,7 +2102,7 @@ async def get_official_meta_insights(req: MetaInsightsRequest) -> JSONResponse:
         results: List[Dict[str, Any]] = []
         async with httpx.AsyncClient(timeout=25.0) as client:
             resp1 = await client.get(
-                f"https://graph.instagram.com/{ver}/{target_node}/insights",
+                f"{graph_host}/{ver}/{target_node}/insights",
                 params={
                     "metric": "reach,follower_count",
                     "period": req.period or "day",
@@ -1687,7 +2126,7 @@ async def get_official_meta_insights(req: MetaInsightsRequest) -> JSONResponse:
                 )
 
             resp2 = await client.get(
-                f"https://graph.instagram.com/{ver}/{target_node}/insights",
+                f"{graph_host}/{ver}/{target_node}/insights",
                 params={
                     "metric": "views,accounts_engaged,total_interactions,likes,comments,saves,shares,profile_links_taps",
                     "metric_type": "total_value",
@@ -1871,18 +2310,23 @@ async def _execute_automation_for_webhook_event(
         payload = _extract_meta_token_payload(encrypted_session)
         access_token = payload["access_token"]
         ver = payload.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
+        graph_host = _graph_base_for_payload(payload)
         target_node = (
-            payload.get("app_scoped_id")
-            or payload.get("ig_user_id")
-            or ig_account_id
-            or "me"
+            payload.get("fb_page_id")
+            if payload.get("oauth_flow") == "facebook_login" and payload.get("fb_page_id")
+            else (
+                payload.get("app_scoped_id")
+                or payload.get("ig_user_id")
+                or ig_account_id
+                or "me"
+            )
         )
         reply_text = rule["replyTemplate"]
 
         async with httpx.AsyncClient(timeout=15.0) as client:
             if rule["actionType"] == "public_comment_reply" and comment_id:
                 resp = await client.post(
-                    f"https://graph.instagram.com/{ver}/{comment_id}/replies",
+                    f"{graph_host}/{ver}/{comment_id}/replies",
                     data={"message": reply_text, "access_token": access_token},
                 )
                 if resp.status_code < 400:
@@ -1891,7 +2335,7 @@ async def _execute_automation_for_webhook_event(
 
             if rule["actionType"] == "comment_to_dm_private_reply" and comment_id:
                 resp = await client.post(
-                    f"https://graph.instagram.com/{ver}/{target_node}/messages",
+                    f"{graph_host}/{ver}/{target_node}/messages",
                     headers={"Authorization": f"Bearer {access_token}"},
                     json={
                         "recipient": {"comment_id": comment_id},
@@ -1904,7 +2348,7 @@ async def _execute_automation_for_webhook_event(
 
             if rule["actionType"] == "dm_auto_reply" and sender_id:
                 resp = await client.post(
-                    f"https://graph.instagram.com/{ver}/{target_node}/messages",
+                    f"{graph_host}/{ver}/{target_node}/messages",
                     headers={"Authorization": f"Bearer {access_token}"},
                     json={
                         "recipient": {"id": sender_id},
@@ -1923,18 +2367,32 @@ async def _execute_automation_for_webhook_event(
 @app.post("/api/webhooks/instagram")
 async def handle_instagram_webhook_event(request: Request) -> JSONResponse:
     raw_body = await request.body()
-    app_secret = META_CONFIG.get("appSecret", "").strip()
+    app_secret = (
+        META_CONFIG.get("appSecret") or META_CONFIG.get("fbAppSecret") or ""
+    ).strip()
     sig_header = request.headers.get("X-Hub-Signature-256", "")
     is_internal_test = request.headers.get("X-InstaPulse-Webhook-Test") == "1"
 
     if app_secret and sig_header and not is_internal_test:
-        expected_sig = (
-            "sha256="
-            + hmac.new(
-                app_secret.encode("utf-8"), raw_body, hashlib.sha256
-            ).hexdigest()
-        )
-        if not hmac.compare_digest(sig_header, expected_sig):
+        valid_sig = False
+        for candidate_secret in {
+            s
+            for s in (
+                META_CONFIG.get("appSecret", "").strip(),
+                META_CONFIG.get("fbAppSecret", "").strip(),
+            )
+            if s
+        }:
+            expected_sig = (
+                "sha256="
+                + hmac.new(
+                    candidate_secret.encode("utf-8"), raw_body, hashlib.sha256
+                ).hexdigest()
+            )
+            if hmac.compare_digest(sig_header, expected_sig):
+                valid_sig = True
+                break
+        if not valid_sig:
             return JSONResponse(
                 status_code=401,
                 content={"error": "Invalid X-Hub-Signature-256 webhook signature."},
@@ -2038,7 +2496,6 @@ async def handle_instagram_webhook_event(request: Request) -> JSONResponse:
 # AES-256-GCM Token Vault Inspection, Export, Import & Validation
 # ============================================================================
 @app.post("/api/meta/session/validate")
-@app.post("/api/aiograpi/session/validate")
 async def validate_encrypted_token(req: ValidateSessionRequest) -> JSONResponse:
     try:
         settings = CIPHER.decrypt_session(req.encryptedSession)
@@ -2062,6 +2519,7 @@ async def validate_encrypted_token(req: ValidateSessionRequest) -> JSONResponse:
         )
 
     ig_user_id = str(settings.get("ig_user_id") or "")
+    oauth_flow = str(settings.get("oauth_flow") or "instagram_login")
     api_ver = str(
         settings.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
     )
@@ -2076,7 +2534,10 @@ async def validate_encrypted_token(req: ValidateSessionRequest) -> JSONResponse:
     if req.liveCheck:
         try:
             prof = await fetch_official_meta_profile(
-                access_token, api_ver, fallback_user_id=ig_user_id
+                access_token,
+                api_ver,
+                fallback_user_id=ig_user_id,
+                oauth_flow=oauth_flow,
             )
             return JSONResponse(
                 status_code=200,
@@ -2084,9 +2545,10 @@ async def validate_encrypted_token(req: ValidateSessionRequest) -> JSONResponse:
                     "valid": True,
                     "liveVerified": True,
                     "provider": "official_meta",
+                    "oauthFlow": oauth_flow,
                     "dsUserId": prof["igUserId"],
                     "androidDeviceId": f"Official Meta Graph API ({api_ver})",
-                    "userAgent": f"Meta Graph OAuth 2.0 · {prof['accountType']} · {len(scopes)} scopes",
+                    "userAgent": f"Meta Graph OAuth 2.0 · {oauth_flow} · {len(scopes)} scopes",
                     "decryptedPreview": masked_preview,
                 },
             )
@@ -2107,16 +2569,16 @@ async def validate_encrypted_token(req: ValidateSessionRequest) -> JSONResponse:
             "valid": True,
             "liveVerified": False,
             "provider": "official_meta",
+            "oauthFlow": oauth_flow,
             "dsUserId": ig_user_id,
             "androidDeviceId": f"Official Meta Graph API ({api_ver})",
-            "userAgent": f"Meta Graph OAuth 2.0 · {settings.get('account_type', 'BUSINESS')} · {len(scopes)} scopes",
+            "userAgent": f"Meta Graph OAuth 2.0 · {oauth_flow} · {len(scopes)} scopes",
             "decryptedPreview": masked_preview,
         },
     )
 
 
 @app.post("/api/meta/session/import")
-@app.post("/api/aiograpi/session/import")
 async def import_official_token_json(req: ImportSessionRequest) -> JSONResponse:
     try:
         settings = json.loads(req.rawSessionJson)
@@ -2138,11 +2600,13 @@ async def import_official_token_json(req: ImportSessionRequest) -> JSONResponse:
         )
 
     fallback_id = str(settings.get("ig_user_id") or "")
+    oauth_flow = str(settings.get("oauth_flow") or "instagram_login")
     try:
         profile = await fetch_official_meta_profile(
-            access_token, fallback_user_id=fallback_id
+            access_token, fallback_user_id=fallback_id, oauth_flow=oauth_flow
         )
         settings["provider"] = "official_meta"
+        settings["oauth_flow"] = oauth_flow
         settings["ig_user_id"] = profile["igUserId"]
         settings["username"] = profile["username"]
         encrypted = CIPHER.encrypt_session(settings)
@@ -2174,7 +2638,6 @@ async def import_official_token_json(req: ImportSessionRequest) -> JSONResponse:
 
 
 @app.post("/api/meta/session/export")
-@app.post("/api/aiograpi/session/export")
 async def export_official_token_json(req: ExportSessionRequest) -> JSONResponse:
     try:
         settings = CIPHER.decrypt_session(req.encryptedSession)
@@ -2196,7 +2659,6 @@ async def export_official_token_json(req: ExportSessionRequest) -> JSONResponse:
 # Official Meta Graph API Asynchronous Task Queue Executor
 # ============================================================================
 @app.post("/api/meta/execute-task")
-@app.post("/api/aiograpi/execute-task")
 async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
     try:
         settings = _extract_meta_token_payload(req.encryptedSession)
@@ -2207,11 +2669,9 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
         )
 
     access_token = settings["access_token"]
+    oauth_flow = str(settings.get("oauth_flow") or "instagram_login")
     api_ver = str(
         settings.get("api_version") or META_CONFIG.get("apiVersion", "v22.0")
-    )
-    target_node = (
-        settings.get("app_scoped_id") or settings.get("ig_user_id") or "me"
     )
     fallback_id = str(settings.get("ig_user_id") or "")
     op = req.operationType
@@ -2222,7 +2682,10 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
         try:
             if op in ("sync_profile", "validate_session"):
                 prof = await fetch_official_meta_profile(
-                    access_token, api_ver, fallback_user_id=fallback_id
+                    access_token,
+                    api_ver,
+                    fallback_user_id=fallback_id,
+                    oauth_flow=oauth_flow,
                 )
                 return JSONResponse(
                     status_code=200,
@@ -2251,7 +2714,10 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
                         },
                     )
                 prof = await fetch_official_meta_profile(
-                    access_token, api_ver, fallback_user_id=fallback_id
+                    access_token,
+                    api_ver,
+                    fallback_user_id=fallback_id,
+                    oauth_flow=oauth_flow,
                 )
                 return JSONResponse(
                     status_code=200,
@@ -2287,7 +2753,10 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
                         },
                     )
                 prof = await fetch_official_meta_profile(
-                    access_token, api_ver, fallback_user_id=fallback_id
+                    access_token,
+                    api_ver,
+                    fallback_user_id=fallback_id,
+                    oauth_flow=oauth_flow,
                 )
                 summary = ", ".join(
                     f"{i['name']}={i['value']}"
@@ -2337,7 +2806,10 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
                         },
                     )
                 prof = await fetch_official_meta_profile(
-                    access_token, api_ver, fallback_user_id=fallback_id
+                    access_token,
+                    api_ver,
+                    fallback_user_id=fallback_id,
+                    oauth_flow=oauth_flow,
                 )
                 return JSONResponse(
                     status_code=200,
@@ -2375,7 +2847,10 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
                         },
                     )
                 prof = await fetch_official_meta_profile(
-                    access_token, api_ver, fallback_user_id=fallback_id
+                    access_token,
+                    api_ver,
+                    fallback_user_id=fallback_id,
+                    oauth_flow=oauth_flow,
                 )
                 return JSONResponse(
                     status_code=200,
@@ -2409,7 +2884,10 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
                         content={"error": dm_data.get("error", "DM send failed")},
                     )
                 prof = await fetch_official_meta_profile(
-                    access_token, api_ver, fallback_user_id=fallback_id
+                    access_token,
+                    api_ver,
+                    fallback_user_id=fallback_id,
+                    oauth_flow=oauth_flow,
                 )
                 return JSONResponse(
                     status_code=200,
@@ -2446,5 +2924,4 @@ async def execute_official_meta_task(req: ExecuteTaskRequest) -> JSONResponse:
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("AIOGRAPI_PORT", "8765"))
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="info")

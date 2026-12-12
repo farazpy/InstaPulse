@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const rulesText = fs.readFileSync(new URL('./DRAFT_firestore.rules', import.meta.url), 'utf-8');
+const rulesText = fs.readFileSync(new URL('./firestore.rules', import.meta.url), 'utf-8');
 
 test('Dirty Dozen 1 & 2: Enforces authenticated ownerId match and email_verified == true', () => {
   assert.ok(rulesText.includes('request.auth != null && request.auth.token.email_verified == true'));
@@ -32,8 +32,10 @@ test('Dirty Dozen 7 & 8: Enforces immutable createdAt/ownerId and server timesta
   assert.ok(rulesText.includes('incoming().updatedAt == request.time'));
 });
 
-test('Dirty Dozen 9, 10, 11, 12: Enforces terminal task locking, query enforcer on list, and append-only logs', () => {
+test('Dirty Dozen 9, 10, 11, 12: Enforces terminal task locking, query enforcer on list, append-only logs, and official_meta oauthFlow', () => {
   assert.ok(rulesText.includes("existing().status != 'completed'"));
   assert.ok(rulesText.includes('allow list: if isSignedIn() && existing().ownerId == request.auth.uid;'));
   assert.ok(rulesText.includes('allow update: if false;'));
+  assert.ok(rulesText.includes("data.authProvider == 'official_meta'"));
+  assert.ok(rulesText.includes("data.oauthFlow == 'instagram_login' || data.oauthFlow == 'facebook_login'"));
 });

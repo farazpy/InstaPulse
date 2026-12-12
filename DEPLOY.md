@@ -1,6 +1,6 @@
 # InstaPulse Production VPS Deployment Guide
 
-Deploy InstaPulse (React + Express + Python FastAPI + aiograpi + Official Meta Graph API) to any Ubuntu/Debian VPS using SSH, PM2, and Nginx with SSL.
+Deploy InstaPulse (React + Express + Python FastAPI + Official Meta Instagram Graph API & Dual OAuth 2.0) to any Ubuntu/Debian VPS using SSH, PM2, and Nginx with SSL.
 
 ---
 
@@ -54,13 +54,19 @@ Create your production `.env` file:
 ```bash
 nano .env
 ```
-Paste the following (customize domain and secret keys):
+Paste the following (customize domain, Meta credentials, and secret keys):
 ```ini
 NODE_ENV=production
 PORT=3003
-AIOGRAPI_PORT=8765
 SESSION_VAULT_KEY=generate_a_random_32_character_secret_here
 APP_URL=https://your-domain.com
+
+# Official Meta OAuth (Instagram Login + optional separate Facebook Login App)
+META_APP_ID=your_instagram_app_id
+META_APP_SECRET=your_instagram_app_secret
+META_FB_APP_ID=your_facebook_app_id
+META_FB_APP_SECRET=your_facebook_app_secret
+META_WEBHOOK_VERIFY_TOKEN=instapulse_meta_verify_2026
 
 # Optional MySQL connection for session archiving
 # MYSQL_DSN=mysql+aiomysql://user:password@localhost:3306/instapulse
@@ -133,11 +139,14 @@ Follow the prompts. Certbot will automatically configure HTTPS redirect and rene
 ## 8. Update Meta Developer App Settings
 Once your domain has HTTPS:
 1. Go to your **Meta App Dashboard** (`developers.facebook.com/apps`).
-2. Under **Use Cases → Manage messaging & content on Instagram → API setup with Instagram login**:
+2. Under **Instagram API with Instagram Login**:
    - Add OAuth Redirect URI: `https://your-domain.com/auth/instagram/callback`
-3. Under **Webhooks**:
+3. Under **Facebook Login for Business** (if using Facebook Page-linked Instagram accounts):
+   - Add Valid OAuth Redirect URI: `https://your-domain.com/auth/facebook/callback`
+4. Under **Webhooks**:
    - Callback URL: `https://your-domain.com/api/webhooks/instagram`
    - Verify Token: `instapulse_meta_verify_2026`
-4. In InstaPulse UI (**Meta API Configuration**):
-   - Set **Redirect URI** to `https://your-domain.com/auth/instagram/callback`
+5. In InstaPulse UI (**OAuth & Webhooks Setup**):
+   - Set **Instagram Login Redirect URI** to `https://your-domain.com/auth/instagram/callback`
+   - Set **Facebook Login Redirect URI** to `https://your-domain.com/auth/facebook/callback`
    - Set **Webhook URL** to `https://your-domain.com/api/webhooks/instagram`

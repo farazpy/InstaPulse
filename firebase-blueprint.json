@@ -2,7 +2,7 @@
   "entities": {
     "Account": {
       "title": "Account",
-      "description": "An Instagram account managed in the centralized fleet via either Official Meta Graph API OAuth 2.0 or isolated Private API (aiograpi), with AES-256-GCM encrypted token/session payload.",
+      "description": "An Instagram Professional account managed via Official Meta Graph API OAuth 2.0 (Instagram Login or Facebook Login), with AES-256-GCM encrypted long-lived token payload.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -42,65 +42,75 @@
         },
         "status": {
           "type": "string",
-          "description": "Current authentication and session/token lifecycle status.",
-          "enum": ["authorized", "two_factor_required", "challenge_required", "session_expired", "rate_limited"]
+          "description": "Current Official Meta OAuth token lifecycle status.",
+          "enum": ["authorized", "session_expired", "rate_limited"]
         },
         "authProvider": {
           "type": "string",
-          "description": "Authentication provider: official_meta (Official Meta Graph API OAuth) or aiograpi (Private API).",
-          "enum": ["official_meta", "aiograpi"]
+          "description": "Official Meta Graph API OAuth authentication provider.",
+          "enum": ["official_meta"]
+        },
+        "oauthFlow": {
+          "type": "string",
+          "description": "Official Meta OAuth login flow used to authorize this account.",
+          "enum": ["instagram_login", "facebook_login"]
         },
         "igUserId": {
           "type": "string",
-          "description": "Official Meta Instagram User ID or ds_user_id.",
-          "maxLength": 64
+          "description": "Official Meta Instagram Business/Creator User ID.",
+          "maxLength": 128
+        },
+        "fbPageId": {
+          "type": "string",
+          "description": "Linked Facebook Page ID when connected via Facebook Login OAuth.",
+          "maxLength": 128
         },
         "accountType": {
           "type": "string",
-          "description": "Instagram account type (BUSINESS, MEDIA_CREATOR, PERSONAL).",
-          "maxLength": 32
+          "description": "Instagram account type (BUSINESS, MEDIA_CREATOR).",
+          "maxLength": 64
         },
         "grantedScopes": {
           "type": "string",
           "description": "Comma-separated list of granted Official Meta Instagram OAuth permissions.",
-          "maxLength": 512
+          "maxLength": 1024
         },
         "proxyUrl": {
           "type": "string",
-          "description": "Dedicated HTTP/SOCKS5 proxy assigned to the isolated aiograpi client.",
+          "description": "Reserved optional transport metadata.",
           "maxLength": 256
         },
         "deviceModel": {
           "type": "string",
-          "description": "Android device fingerprint (aiograpi) or Official Meta Graph API version label.",
+          "description": "Official Meta Graph API version & flow descriptor.",
           "maxLength": 120
         },
         "encryptedSession": {
           "type": "string",
-          "description": "AES-256-GCM encrypted Official Meta OAuth token payload or aiograpi session settings JSON.",
+          "description": "AES-256-GCM encrypted Official Meta OAuth 2.0 long-lived token payload JSON.",
           "maxLength": 8192
         },
         "sessionValidUntil": {
           "type": "string",
-          "description": "ISO timestamp when OAuth long-lived token or session cookie expires.",
+          "description": "ISO timestamp when the 60-day long-lived OAuth token expires.",
           "maxLength": 64
         },
         "concurrencyLimit": {
           "type": "number",
-          "description": "Maximum concurrent async tasks permitted for this account (1-10)."
+          "description": "Maximum concurrent async Graph API tasks permitted for this account (1-10)."
         },
         "rateLimitRemaining": {
           "type": "number",
-          "description": "Remaining hourly API calls budget before rate-limit guard pauses queue."
+          "description": "Remaining hourly Graph API calls budget before rate-limit guard pauses queue."
         },
         "challengeType": {
           "type": "string",
-          "description": "Active challenge or 2FA verification mode (none, totp, sms, email_checkpoint).",
+          "description": "Reserved token health indicator (none).",
           "maxLength": 64
         },
         "lastSyncAt": {
           "type": "string",
-          "description": "ISO string of last profile or session check.",
+          "description": "ISO string of last Official Meta Graph API sync.",
           "maxLength": 64
         },
         "createdAt": {
@@ -137,7 +147,7 @@
     },
     "TaskItem": {
       "title": "TaskItem",
-      "description": "An asynchronous account operation scheduled in an account-specific task queue with concurrency and rate-limit enforcement.",
+      "description": "An asynchronous Official Meta Graph API operation scheduled in an account-specific task queue with concurrency and rate-limit enforcement.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -159,15 +169,12 @@
         },
         "operationType": {
           "type": "string",
-          "description": "Official Meta Graph API or aiograpi asynchronous method executed.",
+          "description": "Official Meta Graph API asynchronous operation executed.",
           "enum": [
             "validate_session",
             "sync_profile",
-            "update_bio",
             "publish_media",
             "fetch_insights",
-            "warm_session",
-            "follow_target",
             "refresh_token",
             "reply_comment",
             "send_dm"
@@ -175,7 +182,7 @@
         },
         "targetHandle": {
           "type": "string",
-          "description": "Target parameter, payload summary, or handle.",
+          "description": "Target parameter, payload summary, or media/recipient payload.",
           "maxLength": 256
         },
         "status": {
@@ -228,7 +235,7 @@
     },
     "ActivityLog": {
       "title": "ActivityLog",
-      "description": "Detailed immutable audit log of Official Meta OAuth, Webhook events, aiograpi client lifecycle events, session encryption, 2FA/challenge resolutions, and rate-limit tracking.",
+      "description": "Immutable audit log of Official Meta OAuth, Webhook events, Token Vault encryption, Task Queue runs, and rate-limit tracking.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -251,7 +258,7 @@
         "category": {
           "type": "string",
           "description": "Subsystem emitting the event.",
-          "enum": ["auth", "session_vault", "task_queue", "challenge", "rate_limit", "meta_oauth", "webhook"]
+          "enum": ["auth", "session_vault", "task_queue", "rate_limit", "meta_oauth", "webhook"]
         },
         "severity": {
           "type": "string",
@@ -289,11 +296,11 @@
   "firestore": {
     "/accounts/{accountId}": {
       "schema": { "$ref": "#/entities/Account" },
-      "description": "Managed Instagram accounts with encrypted Official Meta OAuth token or aiograpi session payloads."
+      "description": "Managed Instagram Professional accounts with AES-256-GCM encrypted Official Meta OAuth token payloads."
     },
     "/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/TaskItem" },
-      "description": "Asynchronous account operations queued per account."
+      "description": "Asynchronous Official Meta Graph API operations queued per account."
     },
     "/logs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },

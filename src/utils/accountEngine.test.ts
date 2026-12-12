@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   evaluateSessionExpiration,
   getAccountAuthProvider,
+  getAccountOAuthFlow,
   matchKeywordAutomationRules,
   resolveAccountCapabilities,
   selectRunnableTasksForFleet,
@@ -20,7 +21,7 @@ const baseMetaAccount: InstagramAccount = {
   postsCount: 84,
   status: 'authorized',
   proxyUrl: '',
-  deviceModel: 'Official Meta Graph API (v22.0 · BUSINESS)',
+  deviceModel: 'Official Meta Graph API (v22.0 · Instagram Login)',
   encryptedSession: 'v1:aes256gcm:abc:def:123',
   sessionValidUntil: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
   concurrencyLimit: 4,
@@ -28,33 +29,43 @@ const baseMetaAccount: InstagramAccount = {
   challengeType: 'none',
   lastSyncAt: new Date().toISOString(),
   authProvider: 'official_meta',
+  oauthFlow: 'instagram_login',
   igUserId: '17841400000123',
   accountType: 'BUSINESS',
   grantedScopes:
     'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_messages,instagram_business_manage_insights',
 };
 
-test('getAccountAuthProvider returns official_meta', () => {
+test('getAccountAuthProvider and getAccountOAuthFlow detect official_meta flows', () => {
   assert.equal(getAccountAuthProvider(baseMetaAccount), 'official_meta');
+  assert.equal(getAccountOAuthFlow(baseMetaAccount), 'instagram_login');
+  assert.equal(
+    getAccountOAuthFlow({ ...baseMetaAccount, oauthFlow: 'facebook_login', fbPageId: '101999' }),
+    'facebook_login'
+  );
 });
 
-test('resolveAccountCapabilities enforces official OAuth scopes', () => {
+test('resolveAccountCapabilities enforces official OAuth scopes for both Instagram and Facebook Login', () => {
   const fullCaps = resolveAccountCapabilities(baseMetaAccount);
   assert.equal(fullCaps.provider, 'official_meta');
+  assert.equal(fullCaps.oauthFlow, 'instagram_login');
   assert.equal(fullCaps.canPublishContent, true);
   assert.equal(fullCaps.canManageComments, true);
   assert.equal(fullCaps.canManageMessages, true);
   assert.equal(fullCaps.canFetchInsights, true);
   assert.equal(fullCaps.canRefreshOAuthToken, true);
 
-  const limitedAccount: InstagramAccount = {
+  const fbAccount: InstagramAccount = {
     ...baseMetaAccount,
-    grantedScopes: 'instagram_business_basic',
+    oauthFlow: 'facebook_login',
+    fbPageId: '100222333',
+    grantedScopes: 'instagram_basic,instagram_content_publish,pages_show_list',
   };
-  const limitedCaps = resolveAccountCapabilities(limitedAccount);
-  assert.equal(limitedCaps.canReadProfileAndMedia, true);
-  assert.equal(limitedCaps.canPublishContent, false);
-  assert.equal(limitedCaps.canManageComments, false);
+  const fbCaps = resolveAccountCapabilities(fbAccount);
+  assert.equal(fbCaps.oauthFlow, 'facebook_login');
+  assert.equal(fbCaps.canReadProfileAndMedia, true);
+  assert.equal(fbCaps.canPublishContent, true);
+  assert.equal(fbCaps.canManageComments, false);
 });
 
 test('matchKeywordAutomationRules matches case-insensitive comment & DM keywords', () => {

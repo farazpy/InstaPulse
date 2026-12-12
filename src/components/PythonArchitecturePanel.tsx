@@ -18,7 +18,7 @@ export const PythonArchitecturePanel: React.FC = () => {
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const mysqlSchemaCode = `-- backend/schema.sql (MySQL 8.0+ Production Schema — Official Meta Graph API & OAuth 2.0)
+  const mysqlSchemaCode = `-- backend/schema.sql (MySQL 8.0+ Schema — Dual Official Meta OAuth 2.0)
 CREATE TABLE IF NOT EXISTS instagram_accounts (
     id VARCHAR(128) PRIMARY KEY,
     owner_id VARCHAR(128) NOT NULL,
@@ -30,10 +30,12 @@ CREATE TABLE IF NOT EXISTS instagram_accounts (
     posts_count INT UNSIGNED NOT NULL DEFAULT 0,
     status ENUM('authorized','session_expired','rate_limited') NOT NULL DEFAULT 'authorized',
     auth_provider VARCHAR(32) NOT NULL DEFAULT 'official_meta',
-    ig_user_id VARCHAR(64) NOT NULL DEFAULT '',
-    account_type VARCHAR(32) NOT NULL DEFAULT 'BUSINESS',
-    granted_scopes VARCHAR(512) NOT NULL DEFAULT '',
-    encrypted_session TEXT NOT NULL COMMENT 'AES-256-GCM IV + AuthTag + Ciphertext hex of Official Meta 60d OAuth token',
+    oauth_flow ENUM('instagram_login','facebook_login') NOT NULL DEFAULT 'instagram_login',
+    ig_user_id VARCHAR(128) NOT NULL DEFAULT '',
+    fb_page_id VARCHAR(128) NOT NULL DEFAULT '',
+    account_type VARCHAR(64) NOT NULL DEFAULT 'BUSINESS',
+    granted_scopes VARCHAR(1024) NOT NULL DEFAULT '',
+    encrypted_session TEXT NOT NULL,
     session_valid_until DATETIME NOT NULL,
     concurrency_limit TINYINT UNSIGNED NOT NULL DEFAULT 4,
     rate_limit_remaining SMALLINT UNSIGNED NOT NULL DEFAULT 200,
@@ -43,49 +45,43 @@ CREATE TABLE IF NOT EXISTS instagram_accounts (
     UNIQUE KEY uq_owner_username (owner_id, username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`;
 
-  const fastapiEngineCode = `# backend/main.py (FastAPI + Official Meta Instagram Graph API v22.0 + AES-256-GCM Token Vault)
+  const fastapiEngineCode = `# backend/main.py (FastAPI + Dual Meta Graph API Hosts: graph.instagram.com & graph.facebook.com)
 import httpx
 from fastapi import FastAPI
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-app = FastAPI(title="InstaPulse Official Meta Instagram Graph API Engine")
+app = FastAPI(title="InstaPulse Official Meta Instagram Graph API & Dual OAuth Engine")
 
-async def exchange_for_long_lived_meta_token(short_lived_token: str, app_secret: str) -> dict:
+def _graph_base_for_payload(payload: dict, api_version: str = "v22.0") -> str:
+    if payload.get("oauth_flow") == "facebook_login":
+        return f"https://graph.facebook.com/{api_version}"
+    return f"https://graph.instagram.com/{api_version}"
+
+async def exchange_for_long_lived_meta_token(short_token: str, app_secret: str) -> dict:
     async with httpx.AsyncClient(timeout=20.0) as client:
         resp = await client.get(
             "https://graph.instagram.com/access_token",
-            params={
-                "grant_type": "ig_exchange_token",
-                "client_secret": app_secret,
-                "access_token": short_lived_token,
-            },
+            params={"grant_type": "ig_exchange_token", "client_secret": app_secret, "access_token": short_token},
         )
         return resp.json()
 
-async def publish_official_media_container(ig_user_id: str, image_url: str, caption: str, access_token: str) -> dict:
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        container = await client.post(
-            f"https://graph.instagram.com/v22.0/{ig_user_id}/media",
-            data={"image_url": image_url, "caption": caption, "access_token": access_token},
+async def exchange_for_long_lived_fb_token(short_token: str, fb_app_id: str, fb_app_secret: str) -> dict:
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.get(
+            "https://graph.facebook.com/v22.0/oauth/access_token",
+            params={"grant_type": "fb_exchange_token", "client_id": fb_app_id, "client_secret": fb_app_secret, "fb_exchange_token": short_token},
         )
-        creation_id = container.json()["id"]
-        published = await client.post(
-            f"https://graph.instagram.com/v22.0/{ig_user_id}/media_publish",
-            data={"creation_id": creation_id, "access_token": access_token},
-        )
-        return published.json()`;
+        return resp.json()`;
 
   return (
     <div className="space-y-6">
-      {/* Architecture Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
-            <span>Official Meta OAuth 2.0</span>
+            <span>Dual Meta OAuth 2.0</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Direct Instagram Login (`instagram.com/oauth/authorize`) with automatic short-to-long-lived 60-day token upgrade (`ig_exchange_token`) and `ig_refresh_token` renewal.
+            Supports both Instagram Login (<code className="font-mono">graph.instagram.com</code>) and Facebook Login Page discovery (<code className="font-mono">graph.facebook.com</code>) with CSRF state and nonce cookies.
           </p>
         </div>
 
@@ -95,17 +91,17 @@ async def publish_official_media_container(ig_user_id: str, image_url: str, capt
             <span>AES-256-GCM Token Vault</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            OAuth access tokens and Meta App Secrets are encrypted at rest with 96-bit random nonces and 128-bit GCM authentication tags before storage.
+            60-day OAuth access tokens and Meta App Secrets are encrypted at rest using 96-bit IVs and 128-bit GCM authentication tags.
           </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
             <Webhook className="w-4 h-4 text-indigo-600" />
-            <span>Real-Time Meta Webhooks</span>
+            <span>HMAC-Verified Webhooks</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Verifies `hub.challenge` and `X-Hub-Signature-256` HMAC-SHA256 signatures, executing keyword comment replies, Comment-to-DM private replies, and 24h DM responses.
+            Verifies <code className="font-mono">hub.challenge</code> and <code className="font-mono">X-Hub-Signature-256</code> signatures to trigger Comment-to-DM and keyword replies.
           </p>
         </div>
 
@@ -115,19 +111,18 @@ async def publish_official_media_container(ig_user_id: str, image_url: str, capt
             <span>MySQL 8.0+ & FastAPI</span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Asynchronous Python FastAPI backend paired with MySQL 8.0+ / Cloud Vault storage and per-account `asyncio.Semaphore` rate-budget task queues.
+            Asynchronous Python FastAPI backend paired with MySQL 8.0+ schema and per-account <code className="font-mono">asyncio.Semaphore</code> rate control.
           </p>
         </div>
       </div>
 
-      {/* Code Blocks */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-          <div className="px-4 py-3 border-b border-slate-200 bg-[#F9FAFB] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-slate-200 bg-[#F8FAFC] flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Server className="w-4 h-4 text-blue-600" />
               <span className="text-xs font-semibold text-slate-900 font-mono">
-                backend/main.py — Official Meta Graph API Engine
+                backend/main.py — Dual Graph Routing
               </span>
             </div>
             <button
@@ -149,11 +144,11 @@ async def publish_official_media_container(ig_user_id: str, image_url: str, capt
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-          <div className="px-4 py-3 border-b border-slate-200 bg-[#F9FAFB] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-slate-200 bg-[#F8FAFC] flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-600" />
               <span className="text-xs font-semibold text-slate-900 font-mono">
-                backend/schema.sql — MySQL 8.0+ OAuth Token Schema
+                backend/schema.sql — MySQL 8.0+ Schema
               </span>
             </div>
             <button

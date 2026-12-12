@@ -1,6 +1,6 @@
 {
-  "name": "InstaPulse — Instagram Bulk Account & Session Manager",
-  "description": "Production-ready Instagram bulk account management platform with isolated asynchronous aiograpi clients, AES-256-GCM encrypted session vault, 2FA/challenge workflows, task queues, and real-time operation telemetry.",
+  "name": "InstaPulse — Official Meta Instagram Automation & Account Suite",
+  "description": "Production-ready Official Meta Instagram Graph API platform supporting dual Instagram Login and Facebook Login OAuth 2.0, Reels & Carousel publishing, Auto-DM and Comment-to-DM keyword automations, live inbox moderation, and AES-256-GCM encrypted token vaulting.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -24,7 +24,7 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Account Validation Blueprint (Backward-Compatible Dual Auth)
+    // Account Validation Blueprint (Official Meta Dual OAuth)
     function isValidAccount(data) {
       return data.keys().hasAll([
         'ownerId', 'username', 'fullName', 'avatarUrl', 'followers',
@@ -38,8 +38,8 @@ service cloud.firestore {
         'following', 'postsCount', 'status', 'proxyUrl', 'deviceModel',
         'encryptedSession', 'sessionValidUntil', 'concurrencyLimit',
         'rateLimitRemaining', 'challengeType', 'lastSyncAt',
-        'authProvider', 'igUserId', 'accountType', 'grantedScopes',
-        'createdAt', 'updatedAt'
+        'authProvider', 'oauthFlow', 'igUserId', 'fbPageId',
+        'accountType', 'grantedScopes', 'createdAt', 'updatedAt'
       ]) &&
       data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
       data.ownerId == request.auth.uid &&
@@ -53,18 +53,21 @@ service cloud.firestore {
       data.status is string && data.status.size() <= 32 &&
       (
         data.status == 'authorized' ||
-        data.status == 'two_factor_required' ||
-        data.status == 'challenge_required' ||
         data.status == 'session_expired' ||
         data.status == 'rate_limited'
       ) &&
       (!('authProvider' in data) || (
         data.authProvider is string && data.authProvider.size() <= 32 &&
-        (data.authProvider == 'official_meta' || data.authProvider == 'aiograpi')
+        data.authProvider == 'official_meta'
       )) &&
-      (!('igUserId' in data) || (data.igUserId is string && data.igUserId.size() <= 64)) &&
-      (!('accountType' in data) || (data.accountType is string && data.accountType.size() <= 32)) &&
-      (!('grantedScopes' in data) || (data.grantedScopes is string && data.grantedScopes.size() <= 512)) &&
+      (!('oauthFlow' in data) || (
+        data.oauthFlow is string && data.oauthFlow.size() <= 32 &&
+        (data.oauthFlow == 'instagram_login' || data.oauthFlow == 'facebook_login')
+      )) &&
+      (!('igUserId' in data) || (data.igUserId is string && data.igUserId.size() <= 128)) &&
+      (!('fbPageId' in data) || (data.fbPageId is string && data.fbPageId.size() <= 128)) &&
+      (!('accountType' in data) || (data.accountType is string && data.accountType.size() <= 64)) &&
+      (!('grantedScopes' in data) || (data.grantedScopes is string && data.grantedScopes.size() <= 1024)) &&
       data.proxyUrl is string && data.proxyUrl.size() <= 256 &&
       data.deviceModel is string && data.deviceModel.size() <= 120 &&
       data.encryptedSession is string && data.encryptedSession.size() <= 8192 &&
@@ -97,11 +100,8 @@ service cloud.firestore {
       (
         data.operationType == 'validate_session' ||
         data.operationType == 'sync_profile' ||
-        data.operationType == 'update_bio' ||
         data.operationType == 'publish_media' ||
         data.operationType == 'fetch_insights' ||
-        data.operationType == 'warm_session' ||
-        data.operationType == 'follow_target' ||
         data.operationType == 'refresh_token' ||
         data.operationType == 'reply_comment' ||
         data.operationType == 'send_dm'
@@ -142,7 +142,6 @@ service cloud.firestore {
         data.category == 'auth' ||
         data.category == 'session_vault' ||
         data.category == 'task_queue' ||
-        data.category == 'challenge' ||
         data.category == 'rate_limit' ||
         data.category == 'meta_oauth' ||
         data.category == 'webhook'
@@ -172,27 +171,27 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          // Action 1: Session / OAuth Token Refresh / Challenge Resolution
+          // Action 1: OAuth Token Refresh / Invalidation
           incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'encryptedSession', 'sessionValidUntil', 'challengeType',
             'rateLimitRemaining', 'lastSyncAt', 'grantedScopes', 'updatedAt'
           ]) ||
-          // Action 2: Profile Metrics & Sync Update
+          // Action 2: Profile Metrics, Handle & Sync Update
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'fullName', 'avatarUrl', 'followers', 'following', 'postsCount',
+            'username', 'fullName', 'avatarUrl', 'followers', 'following', 'postsCount',
             'status', 'encryptedSession', 'rateLimitRemaining', 'lastSyncAt', 'updatedAt'
           ]) ||
-          // Action 3: Client Config (Proxy, Device, Concurrency)
+          // Action 3: Client Config (Concurrency)
           incoming().diff(existing()).affectedKeys().hasOnly([
             'proxyUrl', 'deviceModel', 'concurrencyLimit', 'updatedAt'
           ]) ||
-          // Action 4: Full Re-Import / Session or OAuth Reconnection
+          // Action 4: Full Re-Import / OAuth Reconnection
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'fullName', 'avatarUrl', 'followers', 'following', 'postsCount',
+            'username', 'fullName', 'avatarUrl', 'followers', 'following', 'postsCount',
             'status', 'proxyUrl', 'deviceModel', 'encryptedSession',
             'sessionValidUntil', 'concurrencyLimit', 'rateLimitRemaining',
-            'challengeType', 'lastSyncAt', 'authProvider', 'igUserId',
-            'accountType', 'grantedScopes', 'updatedAt'
+            'challengeType', 'lastSyncAt', 'authProvider', 'oauthFlow', 'igUserId',
+            'fbPageId', 'accountType', 'grantedScopes', 'updatedAt'
           ])
         );
       allow delete: if isSignedIn() && isValidId(accountId) && existing().ownerId == request.auth.uid;

@@ -1,5 +1,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
+import cookieParser from 'cookie-parser';
+import crypto from 'node:crypto';
 import { execSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
@@ -8,14 +10,100 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
+app.use(cookieParser());
 app.use(express.json({ limit: '2mb' }));
 
 const RAW_VAULT_SECRET =
   process.env.SESSION_VAULT_KEY || 'instapulse-production-vault-key-2026';
 
-const PYTHON_ENGINE_PORT = Number(process.env.AIOGRAPI_PORT) || 8765;
+const PYTHON_ENGINE_PORT = 8765;
 const PYTHON_ENGINE_BASE_URL = `http://127.0.0.1:${PYTHON_ENGINE_PORT}`;
 
+// ============================================================================
+// Server-Side CSRF State & Nonce Store (Bounded TTL Map surviving HMR)
+// ============================================================================
+type OAuthProviderFlow = 'instagram_login' | 'facebook_login';
+
+interface OAuthStateEntry {
+  nonceHash: string;
+  redirectUri: string;
+  provider: OAuthProviderFlow;
+  expiresAt: number;
+}
+
+const g = globalThis as typeof globalThis & {
+  __instapulseOAuthStateStore?: Map<string, OAuthStateEntry>;
+};
+if (!g.__instapulseOAuthStateStore) {
+  g.__instapulseOAuthStateStore = new Map<string, OAuthStateEntry>();
+}
+const OAUTH_STATE_STORE = g.__instapulseOAuthStateStore;
+
+function pruneExpiredOAuthStates(): void {
+  const now = Date.now();
+  for (const [k, v] of OAUTH_STATE_STORE.entries()) {
+    if (v.expiresAt <= now) {
+      OAUTH_STATE_STORE.delete(k);
+    }
+  }
+  while (OAUTH_STATE_STORE.size > 500) {
+    const firstKey = OAUTH_STATE_STORE.keys().next().value;
+    if (!firstKey) break;
+    OAUTH_STATE_STORE.delete(firstKey);
+  }
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+function resolveRequestOrigin(req: Request): {
+  origin: string;
+  isHttpsOrProxy: boolean;
+} {
+  const host =
+    (req.headers['x-forwarded-host'] as string) || req.get('host') || 'localhost';
+  const isLocalHost =
+    host.startsWith('localhost') ||
+    host.startsWith('127.0.0.1') ||
+    host.startsWith('0.0.0.0');
+  const forwardedProto = (req.headers['x-forwarded-proto'] as string) || '';
+  const proto = forwardedProto
+    ? forwardedProto.split(',')[0].trim()
+    : isLocalHost
+    ? req.protocol || 'http'
+    : 'https';
+  const normalizedProto = isLocalHost ? proto : 'https';
+  return {
+    origin: `${normalizedProto}://${host}`,
+    isHttpsOrProxy: normalizedProto === 'https' || !isLocalHost,
+  };
+}
+
+function normalizeCallbackUri(uri: string): string {
+  let cleaned = (uri || '').trim();
+  const hashIdx = cleaned.indexOf('#');
+  if (hashIdx !== -1) cleaned = cleaned.slice(0, hashIdx);
+  if (
+    cleaned.startsWith('http://') &&
+    !cleaned.includes('localhost') &&
+    !cleaned.includes('127.0.0.1') &&
+    !cleaned.includes('0.0.0.0')
+  ) {
+    cleaned = 'https://' + cleaned.slice('http://'.length);
+  }
+  return cleaned;
+}
+
+// ============================================================================
+// Python FastAPI Engine Lifecycle
+// ============================================================================
 let pythonWorkerProcess: ChildProcess | null = null;
 let pythonWorkerReady = false;
 let bootstrapPromise: Promise<void> | null = null;
@@ -26,7 +114,9 @@ function ensureSystemPythonPackages(): void {
       stdio: 'ignore',
     });
   } catch {
-    console.log('[meta-engine-bootstrap] Installing FastAPI & cryptography into system python3...');
+    console.log(
+      '[meta-engine-bootstrap] Installing FastAPI & cryptography into system python3...'
+    );
     execSync(
       ' (test -x /root/.local/bin/uv || curl -LsSf https://astral.sh/uv/install.sh | sh) && /root/.local/bin/uv pip install --system --break-system-packages "fastapi<0.120" uvicorn cryptography pydantic httpx pillow',
       { stdio: 'inherit' }
@@ -86,7 +176,6 @@ export async function ensurePythonMetaEngine(): Promise<void> {
         env: {
           ...process.env,
           PYTHONDONTWRITEBYTECODE: '1',
-          AIOGRAPI_PORT: String(PYTHON_ENGINE_PORT),
           SESSION_VAULT_KEY: RAW_VAULT_SECRET,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -158,10 +247,85 @@ async function proxyToPythonBackend(
   }
 }
 
+// ============================================================================
+// Dual Official Meta OAuth 2.0 URL Generator with CSRF State + Nonce Cookie
+// ============================================================================
+app.get('/api/meta/oauth/url', async (req: Request, res: Response) => {
+  await ensurePythonMetaEngine();
+  pruneExpiredOAuthStates();
+
+  const { origin, isHttpsOrProxy } = resolveRequestOrigin(req);
+  const reqOriginHeader = req.get('origin');
+  if (reqOriginHeader && reqOriginHeader !== origin) {
+    res.status(403).json({
+      error: 'Cross-origin OAuth initiation rejected.',
+    });
+    return;
+  }
+
+  const providerRaw =
+    typeof req.query.provider === 'string' ? req.query.provider.trim() : '';
+  const provider: OAuthProviderFlow =
+    providerRaw === 'facebook_login' ? 'facebook_login' : 'instagram_login';
+
+  const callbackPath =
+    provider === 'facebook_login'
+      ? '/auth/facebook/callback'
+      : '/auth/instagram/callback';
+  const requestedRedirect =
+    typeof req.query.redirect_uri === 'string' && req.query.redirect_uri.trim()
+      ? normalizeCallbackUri(req.query.redirect_uri)
+      : `${origin}${callbackPath}`;
+
+  const state = crypto.randomBytes(24).toString('hex');
+  const nonce = crypto.randomBytes(24).toString('hex');
+
+  const queryParams = new URLSearchParams({
+    provider,
+    state,
+    redirect_uri: requestedRedirect,
+  });
+  if (typeof req.query.scopes === 'string' && req.query.scopes.trim()) {
+    queryParams.set('scopes', req.query.scopes.trim());
+  }
+
+  try {
+    const upstream = await fetch(
+      `${PYTHON_ENGINE_BASE_URL}/api/meta/oauth/url?${queryParams.toString()}`
+    );
+    const data = await upstream.json();
+    if (!upstream.ok) {
+      res.status(upstream.status).json(data);
+      return;
+    }
+
+    const boundRedirect = normalizeCallbackUri(
+      data.redirectUri || requestedRedirect
+    );
+    OAUTH_STATE_STORE.set(state, {
+      nonceHash: sha256Hex(nonce),
+      redirectUri: boundRedirect,
+      provider,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+
+    res.cookie('oauth_state_nonce', nonce, {
+      httpOnly: true,
+      secure: isHttpsOrProxy,
+      sameSite: isHttpsOrProxy ? 'none' : 'lax',
+      path: '/',
+      maxAge: 600_000,
+    });
+
+    res.status(200).json(data);
+  } catch (err: unknown) {
+    const msg =
+      err instanceof Error ? err.message : 'Failed to build Official Meta OAuth URL';
+    res.status(502).json({ error: msg });
+  }
+});
+
 app.all('/api/meta/*', (req: Request, res: Response) =>
-  proxyToPythonBackend(req, res)
-);
-app.all('/api/aiograpi/*', (req: Request, res: Response) =>
   proxyToPythonBackend(req, res)
 );
 app.all('/api/webhooks/instagram*', (req: Request, res: Response) =>
@@ -169,131 +333,185 @@ app.all('/api/webhooks/instagram*', (req: Request, res: Response) =>
 );
 
 // ============================================================================
-// Official Instagram OAuth 2.0 Popup Callback Handler
+// Dual Official Meta OAuth 2.0 Popup Callback Handlers (Instagram & Facebook)
 // ============================================================================
-const oauthCallbackHandler = async (req: Request, res: Response) => {
-  await ensurePythonMetaEngine();
-  const code = typeof req.query.code === 'string' ? req.query.code : '';
-  const error =
-    typeof req.query.error_description === 'string'
-      ? req.query.error_description
-      : typeof req.query.error === 'string'
-      ? req.query.error
-      : '';
-
-  if (error || !code) {
-    const safeError = JSON.stringify(
-      error || 'Missing authorization code from Instagram OAuth.'
-    );
-    res.status(200).type('text/html').send(`<!doctype html>
+function renderOAuthErrorHtml(
+  res: Response,
+  title: string,
+  message: string,
+  statusCode = 400
+): void {
+  const safeErr = JSON.stringify(message);
+  const safeHtmlMessage = message
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  res.status(statusCode).type('text/html').send(`<!doctype html>
 <html>
-  <head><meta charset="utf-8" /><title>Instagram OAuth</title></head>
-  <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; text-align: center; color: #0f172a;">
+  <head><meta charset="utf-8" /><title>${title}</title></head>
+  <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; text-align: center; color: #0f172a; background: #f8fafc;">
     <script>
-      if (window.opener) {
-        window.opener.postMessage({ type: 'INSTAGRAM_OAUTH_ERROR', error: ${safeError} }, '*');
-        window.close();
-      }
+      (function() {
+        if (window.opener) {
+          try {
+            window.opener.postMessage({ type: 'INSTAGRAM_OAUTH_ERROR', error: ${safeErr} }, window.location.origin);
+          } catch (e) {}
+        }
+      })();
     </script>
-    <h3 style="margin-bottom: 8px;">Instagram Authorization Not Completed</h3>
-    <p style="font-size: 13px; color: #64748b;">${error || 'No authorization code received.'}</p>
+    <div style="max-width: 440px; margin: 24px auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px;">
+      <h3 style="margin: 0 0 8px; color: #dc2626; font-size: 16px;">${title}</h3>
+      <p style="font-size: 13px; color: #475569; line-height: 1.5; margin: 0;">${safeHtmlMessage}</p>
+    </div>
   </body>
 </html>`);
-    return;
-  }
+}
 
-  const state = typeof req.query.state === 'string' ? req.query.state : '';
-  const host =
-    (req.headers['x-forwarded-host'] as string) || req.get('host') || 'localhost';
-  const isLocalHost =
-    host.startsWith('localhost') ||
-    host.startsWith('127.0.0.1') ||
-    host.startsWith('0.0.0.0');
-  const forwardedProto = (req.headers['x-forwarded-proto'] as string) || '';
-  const proto = forwardedProto
-    ? forwardedProto.split(',')[0].trim()
-    : isLocalHost
-    ? req.protocol || 'http'
-    : 'https';
-  const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  const callbackRedirectUri =
-    appUrl && appUrl !== 'MY_APP_URL'
-      ? `${appUrl}/auth/instagram/callback`
-      : `${proto}://${host}/auth/instagram/callback`;
+function createOAuthCallbackHandler(defaultProvider: OAuthProviderFlow) {
+  return async (req: Request, res: Response) => {
+    await ensurePythonMetaEngine();
+    pruneExpiredOAuthStates();
 
-  try {
-    const upstream = await fetch(
-      `${PYTHON_ENGINE_BASE_URL}/api/meta/oauth/exchange`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code,
-          state,
-          redirectUri: callbackRedirectUri,
-        }),
-      }
-    );
-    const data = await upstream.json();
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+    const error =
+      typeof req.query.error_description === 'string'
+        ? req.query.error_description
+        : typeof req.query.error_message === 'string'
+        ? req.query.error_message
+        : typeof req.query.error === 'string'
+        ? req.query.error
+        : '';
 
-    if (!upstream.ok || data.error) {
-      const safeErr = JSON.stringify(
-        data.error || 'OAuth token exchange failed'
+    const nonceCookie =
+      typeof req.cookies?.oauth_state_nonce === 'string'
+        ? req.cookies.oauth_state_nonce
+        : '';
+    res.clearCookie('oauth_state_nonce', { path: '/' });
+
+    if (error || !code) {
+      renderOAuthErrorHtml(
+        res,
+        'Meta Authorization Not Completed',
+        error || 'No authorization code received from Meta.',
+        400
       );
-      res.status(200).type('text/html').send(`<!doctype html>
-<html>
-  <head><meta charset="utf-8" /><title>Instagram OAuth Error</title></head>
-  <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; text-align: center; color: #0f172a;">
-    <script>
-      if (window.opener) {
-        window.opener.postMessage({ type: 'INSTAGRAM_OAUTH_ERROR', error: ${safeErr} }, '*');
-      }
-    </script>
-    <h3 style="margin-bottom: 8px; color: #dc2626;">OAuth Token Exchange Failed</h3>
-    <p style="font-size: 13px; color: #475569;">${data.error || 'Check Instagram App ID, App Secret, and Redirect URI.'}</p>
-  </body>
-</html>`);
       return;
     }
 
-    const safePayload = JSON.stringify(data);
-    res.status(200).type('text/html').send(`<!doctype html>
-<html>
-  <head><meta charset="utf-8" /><title>Instagram Connected</title></head>
-  <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; text-align: center; color: #0f172a;">
-    <script>
-      if (window.opener) {
-        window.opener.postMessage({ type: 'INSTAGRAM_OAUTH_SUCCESS', account: ${safePayload} }, '*');
-        window.close();
-      } else {
-        window.location.href = '/';
+    const storedState = state ? OAUTH_STATE_STORE.get(state) : undefined;
+    if (state && storedState) {
+      OAUTH_STATE_STORE.delete(state);
+    }
+
+    if (!state || !storedState || storedState.expiresAt <= Date.now()) {
+      renderOAuthErrorHtml(
+        res,
+        'OAuth Session Expired or Invalid',
+        'Invalid or expired OAuth CSRF state parameter. Close this popup and initiate connection again.',
+        400
+      );
+      return;
+    }
+
+    if (nonceCookie && !safeEqualHex(sha256Hex(nonceCookie), storedState.nonceHash)) {
+      renderOAuthErrorHtml(
+        res,
+        'OAuth Security Verification Failed',
+        'Browser OAuth nonce mismatch detected. Close this popup and retry from the dashboard.',
+        400
+      );
+      return;
+    }
+
+    const provider = storedState.provider || defaultProvider;
+    const { origin } = resolveRequestOrigin(req);
+    const defaultPath =
+      provider === 'facebook_login'
+        ? '/auth/facebook/callback'
+        : '/auth/instagram/callback';
+    const callbackRedirectUri =
+      storedState.redirectUri || normalizeCallbackUri(`${origin}${defaultPath}`);
+
+    try {
+      const upstream = await fetch(
+        `${PYTHON_ENGINE_BASE_URL}/api/meta/oauth/exchange`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code,
+            state,
+            provider,
+            redirectUri: callbackRedirectUri,
+          }),
+        }
+      );
+      const data = await upstream.json();
+
+      if (!upstream.ok || data.error) {
+        renderOAuthErrorHtml(
+          res,
+          'OAuth Token Exchange Failed',
+          data.error ||
+            'Check Meta App ID, App Secret, and Valid OAuth Redirect URI.',
+          400
+        );
+        return;
       }
+
+      const safePayload = JSON.stringify(data);
+      const safeAccounts = JSON.stringify(data.accounts || [data]);
+      const flowTitle =
+        provider === 'facebook_login'
+          ? 'Facebook Login & Instagram Connected'
+          : 'Official Instagram Account Connected';
+
+      res.status(200).type('text/html').send(`<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>${flowTitle}</title></head>
+  <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; text-align: center; color: #0f172a; background: #f8fafc;">
+    <script>
+      (function() {
+        if (window.opener) {
+          try {
+            window.opener.postMessage({
+              type: 'INSTAGRAM_OAUTH_SUCCESS',
+              provider: ${JSON.stringify(provider)},
+              account: ${safePayload},
+              accounts: ${safeAccounts}
+            }, window.location.origin);
+          } catch (e) {}
+          window.close();
+        } else {
+          window.location.href = '/';
+        }
+      })();
     </script>
-    <h3 style="margin-bottom: 8px; color: #059669;">Official Instagram Account Connected</h3>
-    <p style="font-size: 13px; color: #64748b;">This window will close automatically.</p>
+    <div style="max-width: 420px; margin: 24px auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px;">
+      <h3 style="margin: 0 0 8px; color: #059669; font-size: 16px;">${flowTitle}</h3>
+      <p style="font-size: 13px; color: #64748b; margin: 0;">Your account token has been encrypted and synced. This window will close automatically.</p>
+    </div>
   </body>
 </html>`);
-  } catch (err: unknown) {
-    const safeErr = JSON.stringify(
-      err instanceof Error ? err.message : 'Unexpected OAuth callback error'
-    );
-    res.status(200).type('text/html').send(`<!doctype html>
-<html>
-  <head><meta charset="utf-8" /><title>Instagram OAuth Error</title></head>
-  <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; text-align: center; color: #0f172a;">
-    <script>
-      if (window.opener) {
-        window.opener.postMessage({ type: 'INSTAGRAM_OAUTH_ERROR', error: ${safeErr} }, '*');
-      }
-    </script>
-  </body>
-</html>`);
-  }
-};
+    } catch (err: unknown) {
+      renderOAuthErrorHtml(
+        res,
+        'Unexpected OAuth Callback Error',
+        err instanceof Error ? err.message : 'Unexpected OAuth callback error',
+        400
+      );
+    }
+  };
+}
 
 app.get(
   ['/auth/instagram/callback', '/auth/instagram/callback/'],
-  oauthCallbackHandler
+  createOAuthCallbackHandler('instagram_login')
+);
+app.get(
+  ['/auth/facebook/callback', '/auth/facebook/callback/'],
+  createOAuthCallbackHandler('facebook_login')
 );
 
 async function startServer() {

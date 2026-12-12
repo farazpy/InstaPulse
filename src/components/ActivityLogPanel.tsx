@@ -43,7 +43,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
               placeholder="Search audit events, @handle, cipher..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs bg-[#F9FAFB] border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400"
+              className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8FAFC] border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400"
             />
           </div>
 
@@ -78,7 +78,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
           <button
             type="button"
             onClick={onClearLogs}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-red-600 bg-[#F9FAFB] border border-slate-200 rounded-lg transition-colors shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-red-600 bg-[#F8FAFC] border border-slate-200 rounded-lg transition-colors shrink-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
             Purge Audit History
@@ -91,7 +91,7 @@ export const ActivityLogPanel: React.FC<ActivityLogPanelProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 bg-[#F9FAFB] text-[11px] font-semibold text-slate-500">
+              <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-semibold text-slate-500">
                 <th className="py-3 pl-4 pr-3">Severity & Subsystem</th>
                 <th className="py-3 px-3">Account</th>
                 <th className="py-3 px-3">Operation Event Description</th>

@@ -1,5 +1,7 @@
 export type AuthProvider = 'official_meta';
 
+export type OAuthFlow = 'instagram_login' | 'facebook_login';
+
 export type AccountStatus =
   | 'authorized'
   | 'session_expired'
@@ -38,6 +40,16 @@ export type OfficialInstagramScope =
   | 'instagram_business_manage_messages'
   | 'instagram_business_manage_insights';
 
+export type OfficialFacebookScope =
+  | 'instagram_basic'
+  | 'instagram_content_publish'
+  | 'instagram_manage_comments'
+  | 'instagram_manage_messages'
+  | 'instagram_manage_insights'
+  | 'pages_show_list'
+  | 'pages_read_engagement'
+  | 'business_management';
+
 export interface InstagramAccount {
   id: string;
   ownerId: string;
@@ -57,7 +69,9 @@ export interface InstagramAccount {
   challengeType: string;
   lastSyncAt: string;
   authProvider?: AuthProvider;
+  oauthFlow?: OAuthFlow;
   igUserId?: string;
+  fbPageId?: string;
   accountType?: string;
   grantedScopes?: string;
   createdAt?: unknown;
@@ -96,13 +110,18 @@ export interface MetaApiConfig {
   appId: string;
   hasAppSecret: boolean;
   appSecretMasked: string;
+  fbAppId: string;
+  hasFbAppSecret: boolean;
+  fbAppSecretMasked: string;
   redirectUri: string;
+  fbRedirectUri: string;
   webhookCallbackUrl: string;
   webhookVerifyToken: string;
   apiVersion: string;
   appMode: 'development' | 'production';
-  oauthHost: 'instagram_login' | 'facebook_login';
+  oauthHost: OAuthFlow;
   scopes: string[];
+  fbScopes: string[];
   updatedAt?: string;
 }
 

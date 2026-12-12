@@ -4,6 +4,8 @@ import {
   AuthProvider,
   AutomationRule,
   InstagramAccount,
+  OAuthFlow,
+  OfficialFacebookScope,
   OfficialInstagramScope,
   TaskOperationType,
 } from '../types';
@@ -40,14 +42,70 @@ export const OFFICIAL_INSTAGRAM_SCOPES: Array<{
   },
 ];
 
+export const OFFICIAL_FACEBOOK_SCOPES: Array<{
+  scope: OfficialFacebookScope;
+  label: string;
+  capability: string;
+}> = [
+  {
+    scope: 'instagram_basic',
+    label: 'Instagram Profile & Media',
+    capability: 'Read Instagram Business profile metadata, followers, and media feed via Facebook Graph',
+  },
+  {
+    scope: 'instagram_content_publish',
+    label: 'Content Publishing',
+    capability: 'Publish Feed Images, Reels, Videos, and Carousels to linked Business accounts',
+  },
+  {
+    scope: 'instagram_manage_comments',
+    label: 'Comment Moderation & Private Reply',
+    capability: 'Moderate comments and send Comment-to-DM private replies via Page tokens',
+  },
+  {
+    scope: 'instagram_manage_messages',
+    label: 'Direct Messaging Inbox',
+    capability: 'Access Instagram Direct Inbox conversations and reply within the 24h window',
+  },
+  {
+    scope: 'instagram_manage_insights',
+    label: 'Business Insights',
+    capability: 'Read account reach, views, impressions, and engagement metrics',
+  },
+  {
+    scope: 'pages_show_list',
+    label: 'Facebook Pages Discovery',
+    capability: 'List Facebook Pages to discover all linked Instagram Business accounts',
+  },
+  {
+    scope: 'pages_read_engagement',
+    label: 'Page Engagement Access',
+    capability: 'Read Page metadata and access Page-level tokens for linked Instagram accounts',
+  },
+  {
+    scope: 'business_management',
+    label: 'Business Portfolio Access',
+    capability: 'Discover Instagram assets managed inside Meta Business Manager portfolios',
+  },
+];
+
 export function getAccountAuthProvider(_account: Partial<InstagramAccount>): AuthProvider {
   return 'official_meta';
+}
+
+export function getAccountOAuthFlow(account: Partial<InstagramAccount>): OAuthFlow {
+  if (account.oauthFlow === 'facebook_login' || account.fbPageId) {
+    return 'facebook_login';
+  }
+  return 'instagram_login';
 }
 
 export function parseGrantedScopes(account: Partial<InstagramAccount>): string[] {
   const raw = account.grantedScopes || '';
   if (!raw.trim()) {
-    return OFFICIAL_INSTAGRAM_SCOPES.map((s) => s.scope);
+    return getAccountOAuthFlow(account) === 'facebook_login'
+      ? OFFICIAL_FACEBOOK_SCOPES.map((s) => s.scope)
+      : OFFICIAL_INSTAGRAM_SCOPES.map((s) => s.scope);
   }
   return raw
     .split(/[,\s]+/)
@@ -57,6 +115,7 @@ export function parseGrantedScopes(account: Partial<InstagramAccount>): string[]
 
 export function resolveAccountCapabilities(account: InstagramAccount): {
   provider: AuthProvider;
+  oauthFlow: OAuthFlow;
   providerLabel: string;
   canReadProfileAndMedia: boolean;
   canPublishContent: boolean;
@@ -66,6 +125,7 @@ export function resolveAccountCapabilities(account: InstagramAccount): {
   canRefreshOAuthToken: boolean;
   supportedTaskOperations: TaskOperationType[];
 } {
+  const oauthFlow = getAccountOAuthFlow(account);
   const scopes = new Set(parseGrantedScopes(account));
   const hasBasic =
     scopes.has('instagram_business_basic') || scopes.has('instagram_basic') || scopes.size === 0;
@@ -87,7 +147,11 @@ export function resolveAccountCapabilities(account: InstagramAccount): {
 
   return {
     provider: 'official_meta',
-    providerLabel: 'Official Meta API',
+    oauthFlow,
+    providerLabel:
+      oauthFlow === 'facebook_login'
+        ? 'Official Meta (Facebook Login)'
+        : 'Official Meta (Instagram Login)',
     canReadProfileAndMedia: hasBasic,
     canPublishContent: hasPublish,
     canManageComments: hasComments,
@@ -273,10 +337,10 @@ export function getAccountStatusMeta(status: AccountStatus): {
 } {
   switch (status) {
     case 'authorized':
-      return { label: 'Authorized (Official Meta OAuth)', tone: 'emerald' };
+      return { label: 'Authorized', tone: 'emerald' };
     case 'session_expired':
-      return { label: 'OAuth Token Expired', tone: 'crimson' };
+      return { label: 'Token Expired', tone: 'crimson' };
     case 'rate_limited':
-      return { label: 'Graph API Rate Limited', tone: 'amber' };
+      return { label: 'Rate Limited', tone: 'amber' };
   }
 }

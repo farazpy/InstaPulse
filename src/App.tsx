@@ -19,6 +19,7 @@ import {
 import {
   LogIn,
   LogOut,
+  Menu,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import {
   InstagramAccount,
   LogCategory,
   LogSeverity,
+  OAuthFlow,
   TaskOperationType,
 } from './types';
 import {
@@ -44,39 +46,43 @@ import {
   selectRunnableTasksForFleet,
 } from './utils/accountEngine';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  DASHBOARD_SECTION_TITLES,
+  DashboardSection,
+  SidebarNav,
+} from './components/SidebarNav';
 import { AccountFleetPanel } from './components/AccountFleetPanel';
-import { MetaApiStudioPanel } from './components/MetaApiStudioPanel';
+import { PublishingPanel } from './components/PublishingPanel';
+import { AutomationPanel } from './components/AutomationPanel';
+import { InboxInsightsPanel } from './components/InboxInsightsPanel';
+import { MetaOAuthSetupPanel } from './components/MetaOAuthSetupPanel';
 import { SessionVaultPanel } from './components/SessionVaultPanel';
 import { TaskQueuePanel } from './components/TaskQueuePanel';
 import { ActivityLogPanel } from './components/ActivityLogPanel';
 import { PythonArchitecturePanel } from './components/PythonArchitecturePanel';
 
-type ActiveTab =
-  | 'fleet'
-  | 'meta_studio'
-  | 'vault'
-  | 'queue'
-  | 'logs'
-  | 'architecture';
-
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('fleet');
-  const [metaStudioSection, setMetaStudioSection] = useState<
-    'config' | 'media_publish' | 'comments_dms' | 'automation_webhooks'
-  >('config');
+  const [activeSection, setActiveSection] = useState<DashboardSection>('accounts');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [accounts, setAccounts] = useState<InstagramAccount[]>([]);
   const [tasks, setTasks] = useState<AccountTask[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
 
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
+  const [activeWorkspaceAccountId, setActiveWorkspaceAccountId] = useState<string>('');
   const [focusedVaultAccount, setFocusedVaultAccount] =
     useState<InstagramAccount | null>(null);
+  const [inboxMediaId, setInboxMediaId] = useState<string>('');
+
   const [isWorkerActive, setIsWorkerActive] = useState(true);
   const [authBannerError, setAuthBannerError] = useState('');
+  const [isOAuthLaunching, setIsOAuthLaunching] = useState(false);
+
   const executingTaskIdsRef = useRef<Set<string>>(new Set());
+  const oauthPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Track Firebase Auth state
   useEffect(() => {
@@ -85,6 +91,26 @@ export default function App() {
       setAuthReady(true);
     });
     return () => unsubscribe();
+  }, []);
+
+  // Keep activeWorkspaceAccountId aligned with available accounts
+  useEffect(() => {
+    if (accounts.length === 0) {
+      if (activeWorkspaceAccountId) setActiveWorkspaceAccountId('');
+      return;
+    }
+    if (!accounts.some((a) => a.id === activeWorkspaceAccountId)) {
+      setActiveWorkspaceAccountId(accounts[0].id);
+    }
+  }, [accounts, activeWorkspaceAccountId]);
+
+  useEffect(() => {
+    return () => {
+      if (oauthPollTimerRef.current) {
+        clearInterval(oauthPollTimerRef.current);
+        oauthPollTimerRef.current = null;
+      }
+    };
   }, []);
 
   // Attach Firestore real-time listeners when authenticated
@@ -191,7 +217,7 @@ export default function App() {
     [currentUser]
   );
 
-  // Persist an Official Meta API Account (from OAuth popup callback or Tester Token)
+  // Persist an Official Meta API Account (from Dual OAuth popup or Tester Token)
   const saveOfficialMetaAccount = useCallback(
     async (data: {
       username?: string;
@@ -201,7 +227,9 @@ export default function App() {
       following?: number;
       postsCount?: number;
       status?: string;
+      oauthFlow?: string;
       igUserId?: string;
+      fbPageId?: string;
       accountType?: string;
       grantedScopes?: string;
       deviceModel?: string;
@@ -212,7 +240,9 @@ export default function App() {
         data.username || 'ig_business_user'
       ).toLowerCase();
       const existing = accounts.find(
-        (a) => a.username.toLowerCase() === resolvedUsername
+        (a) =>
+          (data.igUserId && a.igUserId === String(data.igUserId)) ||
+          a.username.toLowerCase() === resolvedUsername
       );
       const accountId =
         existing?.id ||
@@ -230,6 +260,11 @@ export default function App() {
           ? data.avatarUrl.slice(0, 2000)
           : buildAccountAvatarDataUri(resolvedUsername);
 
+      const resolvedFlow: OAuthFlow =
+        data.oauthFlow === 'facebook_login' || Boolean(data.fbPageId)
+          ? 'facebook_login'
+          : 'instagram_login';
+
       const newAccount: InstagramAccount = {
         id: accountId,
         ownerId: currentUser?.uid || 'local_preview',
@@ -241,12 +276,17 @@ export default function App() {
         postsCount: Number(data.postsCount) || 0,
         status: (data.status as AccountStatus) || 'authorized',
         authProvider: 'official_meta',
+        oauthFlow: resolvedFlow,
         igUserId: String(data.igUserId || '').slice(0, 128),
+        fbPageId: String(data.fbPageId || '').slice(0, 128),
         accountType: String(data.accountType || 'BUSINESS').slice(0, 64),
         grantedScopes: String(data.grantedScopes || '').slice(0, 1024),
         proxyUrl: '',
         deviceModel: String(
-          data.deviceModel || 'Official Meta Graph API'
+          data.deviceModel ||
+            (resolvedFlow === 'facebook_login'
+              ? 'Official Meta Graph API (Facebook Login)'
+              : 'Official Meta Graph API (Instagram Login)')
         ).slice(0, 120),
         encryptedSession: data.encryptedSession,
         sessionValidUntil: data.sessionValidUntil,
@@ -279,12 +319,18 @@ export default function App() {
         });
       }
 
+      setActiveWorkspaceAccountId(accountId);
+
       await appendLog({
         accountId,
         accountUsername: newAccount.username,
         category: 'meta_oauth',
         severity: 'success',
-        message: `Connected Official Meta API account @${newAccount.username} (${newAccount.accountType}) and sealed 60-day long-lived OAuth token with AES-256-GCM.`,
+        message: `Connected @${newAccount.username} via ${
+          resolvedFlow === 'facebook_login'
+            ? 'Facebook Login OAuth 2.0'
+            : 'Instagram Login OAuth 2.0'
+        } and sealed 60-day token with AES-256-GCM.`,
         metadata: `IG ID ${newAccount.igUserId} · Scopes: ${
           (newAccount.grantedScopes || '').split(',').filter(Boolean).length
         }`,
@@ -293,21 +339,29 @@ export default function App() {
     [accounts, currentUser, appendLog]
   );
 
-  // Listen for Official Instagram OAuth 2.0 Popup postMessage events
+  // Listen for Dual Official Meta OAuth 2.0 Popup postMessage events
   useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       if (!event.data || typeof event.data !== 'object') return;
-      if (
-        event.data.type === 'INSTAGRAM_OAUTH_SUCCESS' &&
-        event.data.account
-      ) {
+      if (event.data.type === 'INSTAGRAM_OAUTH_SUCCESS') {
         setAuthBannerError('');
-        saveOfficialMetaAccount(event.data.account);
+        setIsOAuthLaunching(false);
+        const incomingList =
+          Array.isArray(event.data.accounts) && event.data.accounts.length > 0
+            ? event.data.accounts
+            : event.data.account
+            ? [event.data.account]
+            : [];
+        for (const accPayload of incomingList) {
+          await saveOfficialMetaAccount(accPayload);
+        }
       } else if (event.data.type === 'INSTAGRAM_OAUTH_ERROR') {
+        setIsOAuthLaunching(false);
         setAuthBannerError(
           String(
             event.data.error ||
-              'Official Instagram OAuth authorization failed.'
+              'Official Meta OAuth authorization was not completed.'
           )
         );
       }
@@ -334,34 +388,82 @@ export default function App() {
     setLogs([]);
   };
 
-  // Launch Official Instagram OAuth 2.0 Popup Flow
-  const handleConnectWithInstagramOAuth = async () => {
+  // Launch Dual Official Meta OAuth 2.0 Popup Flow (Instagram Login or Facebook Login)
+  const handleConnectWithOAuth = async (flow: OAuthFlow = 'instagram_login') => {
     setAuthBannerError('');
-    const redirectUri = `${window.location.origin}/auth/instagram/callback`;
-    const resp = await fetch(
-      `/api/meta/oauth/url?redirect_uri=${encodeURIComponent(redirectUri)}`
-    );
-    const data = await resp.json();
-    if (!resp.ok || !data.url) {
-      setMetaStudioSection('config');
-      setActiveTab('meta_studio');
-      const errMsg =
-        data.error ||
-        'Configure your Instagram App ID & App Secret in Meta API Configuration before launching OAuth, or connect directly with a Development Mode Tester Access Token.';
-      setAuthBannerError(errMsg);
-      throw new Error(errMsg);
-    }
+    setIsOAuthLaunching(true);
 
-    window.open(
-      data.url,
-      'instagram_oauth_popup',
-      'width=620,height=740,menubar=no,toolbar=no,location=yes,status=yes'
+    const callbackPath =
+      flow === 'facebook_login'
+        ? '/auth/facebook/callback'
+        : '/auth/instagram/callback';
+    const redirectUri = `${window.location.origin}${callbackPath}`;
+
+    // Open popup synchronously inside user click to satisfy strict browser popup blockers
+    const popup = window.open(
+      'about:blank',
+      'meta_oauth_popup',
+      'width=640,height=760,menubar=no,toolbar=no,location=yes,status=yes'
     );
+
+    try {
+      const resp = await fetch(
+        `/api/meta/oauth/url?provider=${encodeURIComponent(
+          flow
+        )}&redirect_uri=${encodeURIComponent(redirectUri)}`,
+        { credentials: 'include' }
+      );
+      const data = await resp.json();
+      if (!resp.ok || !data.url) {
+        if (popup && !popup.closed) popup.close();
+        setIsOAuthLaunching(false);
+        setActiveSection('oauth_setup');
+        const errMsg =
+          data.error ||
+          'Configure your Meta App ID & Secret in OAuth & Webhooks before launching authorization, or use a Tester Access Token.';
+        setAuthBannerError(errMsg);
+        return;
+      }
+
+      if (popup && !popup.closed) {
+        popup.location.href = data.url;
+      } else {
+        window.open(
+          data.url,
+          'meta_oauth_popup',
+          'width=640,height=760,menubar=no,toolbar=no,location=yes,status=yes'
+        );
+      }
+
+      if (oauthPollTimerRef.current) {
+        clearInterval(oauthPollTimerRef.current);
+      }
+      if (popup) {
+        oauthPollTimerRef.current = setInterval(() => {
+          if (popup.closed) {
+            if (oauthPollTimerRef.current) {
+              clearInterval(oauthPollTimerRef.current);
+              oauthPollTimerRef.current = null;
+            }
+            setIsOAuthLaunching(false);
+          }
+        }, 500);
+      } else {
+        setIsOAuthLaunching(false);
+      }
+    } catch (err: unknown) {
+      if (popup && !popup.closed) popup.close();
+      setIsOAuthLaunching(false);
+      setAuthBannerError(
+        err instanceof Error ? err.message : 'Failed to initiate OAuth flow.'
+      );
+    }
   };
 
   // Connect Official Meta Account via Development Mode / Tester Access Token
   const handleConnectWithOfficialToken = async (params: {
     accessToken: string;
+    oauthFlow?: OAuthFlow;
     grantedScopes: string[];
   }) => {
     setAuthBannerError('');
@@ -376,7 +478,13 @@ export default function App() {
         data.error || 'Failed to verify Official Meta Access Token'
       );
     }
-    await saveOfficialMetaAccount(data);
+    const list =
+      Array.isArray(data.accounts) && data.accounts.length > 0
+        ? data.accounts
+        : [data];
+    for (const accPayload of list) {
+      await saveOfficialMetaAccount(accPayload);
+    }
   };
 
   // Refresh Official Meta Long-Lived OAuth Token (60 days)
@@ -447,10 +555,8 @@ export default function App() {
       severity: 'success',
       message:
         data.message ||
-        `Refreshed Official Meta long-lived OAuth token for @${
-          account.username
-        } (valid until ${data.sessionValidUntil.slice(0, 10)}).`,
-      metadata: 'ig_refresh_token · 60d TTL',
+        `Refreshed 60-day long-lived OAuth token for @${account.username}.`,
+      metadata: `Valid until ${data.sessionValidUntil.slice(0, 10)}`,
     });
   };
 
@@ -541,7 +647,7 @@ export default function App() {
     });
   };
 
-  // Update & Save Account Details (Handle, Name, Avatar, Follower stats)
+  // Update Account Details (Handle, Name, Avatar, Stats)
   const handleUpdateOfficialAccount = async (
     account: InstagramAccount,
     fields: {
@@ -1237,312 +1343,350 @@ export default function App() {
     (t) => t.status === 'running' || t.status === 'queued'
   ).length;
 
+  const activeWorkspaceAccount =
+    accounts.find((a) => a.id === activeWorkspaceAccountId) ||
+    accounts[0] ||
+    null;
+
   return (
     <ErrorBoundary>
-      <div className="min-h-screen bg-[#F9FAFB] text-slate-900 flex flex-col">
-        {/* Strict 3-Zone Top Bar Contract */}
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-8 sticky top-0 z-30">
-          {/* Zone 1: Single text element Brand wordmark */}
-          <a
-            href="#fleet"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('fleet');
-            }}
-            className="text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0"
-          >
-            InstaPulse
-          </a>
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex">
+        {/* Dark Slate Sidebar Navigation */}
+        <SidebarNav
+          activeSection={activeSection}
+          onSelectSection={setActiveSection}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          accountsCount={accounts.length}
+          activeTaskCount={activeTaskCount}
+          userEmail={currentUser?.email}
+        />
 
-          {/* Zone 2: Clean single-line text navigation links */}
-          <nav
-            aria-label="Primary Navigation"
-            className="flex items-center gap-6 text-sm font-medium text-slate-600 overflow-x-auto"
-          >
-            {(
-              [
-                ['fleet', 'Account Fleet'],
-                ['meta_studio', 'Meta API & Studio'],
-                ['vault', 'OAuth Token Vault'],
-                ['queue', 'Task Queues'],
-                ['logs', 'Activity Logs'],
-                ['architecture', 'FastAPI & MySQL'],
-              ] as const
-            ).map(([tabKey, label]) => (
+        {/* Light Workspace Shell */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Top Contextual Bar */}
+          <header className="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+            <div className="flex items-center gap-3 min-w-0">
               <button
-                key={tabKey}
                 type="button"
-                onClick={() => setActiveTab(tabKey)}
-                className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                  activeTab === tabKey
-                    ? 'text-slate-900 border-blue-600 font-semibold'
-                    : 'text-slate-600 border-transparent hover:text-slate-900'
-                }`}
+                aria-label="Open navigation sidebar"
+                onClick={() => setMobileSidebarOpen(true)}
+                className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900 rounded-lg border border-slate-200"
               >
-                {label}
+                <Menu className="w-4 h-4" />
               </button>
-            ))}
-          </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="flex items-center gap-3 shrink-0">
-            {currentUser ? (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-[#F9FAFB] border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign Out
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                Cloud Vault Sign In
-              </button>
+              <div className="flex items-center gap-2 text-xs min-w-0">
+                <span className="text-slate-400 font-medium hidden sm:inline">
+                  Workspace
+                </span>
+                <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                  /
+                </span>
+                <span className="font-semibold text-slate-900 truncate">
+                  {DASHBOARD_SECTION_TITLES[activeSection]}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              {accounts.length > 0 && (
+                <select
+                  aria-label="Active workspace account"
+                  value={activeWorkspaceAccount?.id || ''}
+                  onChange={(e) => setActiveWorkspaceAccountId(e.target.value)}
+                  className="hidden sm:block max-w-[220px] px-3 py-1.5 text-xs font-medium bg-[#F8FAFC] border border-slate-200 rounded-lg text-slate-900 truncate"
+                >
+                  {accounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      @{acc.username} · {acc.oauthFlow === 'facebook_login' ? 'FB' : 'IG'}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {isOAuthLaunching && (
+                <span className="text-xs text-blue-700 font-medium whitespace-nowrap">
+                  Authorizing...
+                </span>
+              )}
+
+              {currentUser ? (
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign Out
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  Cloud Vault Sign In
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* Main Content Area */}
+          <main className="flex-1 max-w-[1360px] w-full mx-auto px-6 py-7 space-y-6">
+            {authBannerError && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-800 flex items-center justify-between gap-4">
+                <span>{authBannerError}</span>
+                <button
+                  type="button"
+                  onClick={() => setAuthBannerError('')}
+                  className="text-amber-900 font-semibold underline shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
             )}
-          </div>
-        </header>
 
-        {/* Main Workspace Container */}
-        <main className="flex-1 max-w-[1360px] w-full mx-auto px-6 py-8 space-y-8">
-          {authBannerError && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-800 flex items-center justify-between">
-              <span>{authBannerError}</span>
-              <button
-                type="button"
-                onClick={() => setAuthBannerError('')}
-                className="text-amber-900 font-medium underline ml-4"
-              >
-                Dismiss
-              </button>
+            {/* Overview Header + KPI Strip on Accounts View */}
+            {activeSection === 'accounts' && (
+              <section className="space-y-6">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                  <div>
+                    <div className="text-xs text-slate-500 font-medium">
+                      <span>Official Meta Graph API v22.0</span>
+                      <span aria-hidden="true"> · </span>
+                      <span>Instagram Login & Facebook Login OAuth 2.0</span>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        {currentUser
+                          ? `Synced (${currentUser.email})`
+                          : 'AES-256-GCM Encrypted Vault'}
+                      </span>
+                    </div>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-display mt-1">
+                      Instagram Accounts & Automation Hub
+                    </h1>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('oauth_setup')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      OAuth & Webhooks Setup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const authorizedIds = accounts
+                          .filter((a) => a.status === 'authorized')
+                          .map((a) => a.id);
+                        handleDispatchOperation(
+                          authorizedIds,
+                          'validate_session',
+                          'bulk_oauth_token_verify'
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Verify Tokens ({authorizedCount})
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4-Column KPI Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="text-xs font-medium text-slate-500">
+                      Connected Accounts
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between">
+                      <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+                        {authorizedCount} / {accounts.length}
+                      </span>
+                      <span className="text-xs text-emerald-700 font-medium">
+                        OAuth Active
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] text-slate-500">
+                      Instagram Login & Facebook Page discovery
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="text-xs font-medium text-slate-500">
+                      Combined Audience
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between">
+                      <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+                        {totalFollowers.toLocaleString()}
+                      </span>
+                      <span className="text-xs text-slate-600 font-mono tabular-nums">
+                        {accounts.reduce((s, a) => s + a.postsCount, 0).toLocaleString()} posts
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] text-slate-500">
+                      Graph API follower & media totals
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="text-xs font-medium text-slate-500">
+                      Token Health
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between">
+                      <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+                        {expiredCount}
+                      </span>
+                      <span
+                        className={`text-xs font-medium ${
+                          expiredCount > 0 ? 'text-amber-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {expiredCount > 0 ? 'Refresh Needed' : 'All Valid'}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] text-slate-500">
+                      60-day OAuth token lifecycle
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-5">
+                    <div className="text-xs font-medium text-slate-500">
+                      Queued API Operations
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between">
+                      <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+                        {activeTaskCount}
+                      </span>
+                      <span className="text-xs text-blue-600 font-mono tabular-nums">
+                        {tasks.filter((t) => t.status === 'completed').length} completed
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] text-slate-500">
+                      Publishing, comments, DMs & insights
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Active Workspace Section */}
+            {activeSection === 'accounts' && (
+              <AccountFleetPanel
+                accounts={accounts}
+                selectedIds={selectedAccountIds}
+                onToggleSelect={(id) =>
+                  setSelectedAccountIds((prev) =>
+                    prev.includes(id)
+                      ? prev.filter((item) => item !== id)
+                      : [...prev, id]
+                  )
+                }
+                onSelectAll={setSelectedAccountIds}
+                onConnectWithOAuth={handleConnectWithOAuth}
+                onConnectWithOfficialToken={handleConnectWithOfficialToken}
+                onRefreshOfficialToken={handleRefreshOfficialToken}
+                onNavigateSection={(sec, acc) => {
+                  if (acc) setActiveWorkspaceAccountId(acc.id);
+                  setActiveSection(sec);
+                }}
+                onInspectSession={(acc) => {
+                  setFocusedVaultAccount(acc);
+                  setActiveSection('vault');
+                }}
+                onDispatchOperation={async (ids, op, target) => {
+                  await handleDispatchOperation(ids, op, target);
+                  setActiveSection('queue');
+                }}
+                onSyncProfile={handleSyncOfficialProfile}
+                onUpdateAccount={handleUpdateOfficialAccount}
+                onDeleteAccount={handleDeleteAccount}
+              />
+            )}
+
+            {activeSection === 'publishing' && (
+              <PublishingPanel
+                activeAccount={activeWorkspaceAccount}
+                onLogEvent={appendLog}
+                onConnectOAuth={() => handleConnectWithOAuth('instagram_login')}
+                onOpenCommentsForMedia={(mediaId) => {
+                  setInboxMediaId(mediaId);
+                  setActiveSection('inbox');
+                }}
+              />
+            )}
+
+            {activeSection === 'automation' && (
+              <AutomationPanel
+                activeAccount={activeWorkspaceAccount}
+                allAccounts={accounts}
+                onLogEvent={appendLog}
+              />
+            )}
+
+            {activeSection === 'inbox' && (
+              <InboxInsightsPanel
+                activeAccount={activeWorkspaceAccount}
+                initialMediaId={inboxMediaId}
+                onLogEvent={appendLog}
+                onConnectOAuth={() => handleConnectWithOAuth('instagram_login')}
+              />
+            )}
+
+            {activeSection === 'oauth_setup' && (
+              <MetaOAuthSetupPanel
+                onConnectWithOAuth={handleConnectWithOAuth}
+                onConnectWithOfficialToken={handleConnectWithOfficialToken}
+              />
+            )}
+
+            {activeSection === 'vault' && (
+              <SessionVaultPanel
+                accounts={accounts}
+                focusedAccount={focusedVaultAccount}
+                onSelectAccount={setFocusedVaultAccount}
+                onValidateSession={handleValidateSession}
+                onRefreshOfficialToken={handleRefreshOfficialToken}
+                onReconnectOfficialOAuth={handleConnectWithOAuth}
+                onImportSessionJson={handleImportSessionJson}
+                onExportSessionJson={handleExportSessionJson}
+                onPurgeSession={handlePurgeSession}
+              />
+            )}
+
+            {activeSection === 'queue' && (
+              <TaskQueuePanel
+                accounts={accounts}
+                tasks={tasks}
+                isWorkerActive={isWorkerActive}
+                onToggleWorker={() => setIsWorkerActive((v) => !v)}
+                onEnqueueTask={handleDispatchOperation}
+                onStepWorkerNow={stepTaskQueueWorker}
+                onRetryFailedTask={handleRetryFailedTask}
+                onDeleteTask={handleDeleteTask}
+              />
+            )}
+
+            {activeSection === 'logs' && (
+              <ActivityLogPanel logs={logs} onClearLogs={handleClearLogs} />
+            )}
+
+            {activeSection === 'architecture' && <PythonArchitecturePanel />}
+          </main>
+
+          {/* Quiet Minimal Footer */}
+          <footer className="bg-white border-t border-slate-200 px-6 py-4 mt-auto">
+            <div className="max-w-[1360px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+              <span>InstaPulse — Official Meta Instagram Graph API Workspace</span>
+              <span>Instagram Login & Facebook Login OAuth 2.0</span>
             </div>
-          )}
-
-          {/* Contextual Header & KPI Strip */}
-          <section className="space-y-6">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div>
-                <div className="text-xs text-slate-500 font-medium">
-                  <span>Official Meta Instagram Graph API v22.0</span>
-                  <span aria-hidden="true"> · </span>
-                  <span>Direct Instagram Login OAuth 2.0</span>
-                  <span aria-hidden="true"> · </span>
-                  <span>
-                    {currentUser
-                      ? `Cloud Vault Synced (${currentUser.email})`
-                      : 'AES-256-GCM Encrypted OAuth Token Vault'}
-                  </span>
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 font-display mt-1">
-                  Official Meta Instagram Account Fleet & Automation
-                </h1>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMetaStudioSection('config');
-                    setActiveTab('meta_studio');
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Meta API Configuration & Studio
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const authorizedIds = accounts
-                      .filter((a) => a.status === 'authorized')
-                      .map((a) => a.id);
-                    handleDispatchOperation(
-                      authorizedIds,
-                      'validate_session',
-                      'bulk_oauth_token_verify'
-                    );
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Verify All OAuth Tokens ({authorizedCount})
-                </button>
-              </div>
-            </div>
-
-            {/* 4-Column Flat iOS Metric Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
-                <div className="text-xs font-medium text-slate-500">
-                  Authorized Official Meta Accounts
-                </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                    {authorizedCount} / {accounts.length}
-                  </span>
-                  <span className="text-xs text-emerald-700 font-medium">
-                    OAuth 2.0 Active
-                  </span>
-                </div>
-                <div className="mt-2 text-[11px] text-slate-500">
-                  Direct Instagram Login & 60-day long-lived tokens
-                </div>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
-                <div className="text-xs font-medium text-slate-500">
-                  Combined Fleet Audience
-                </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                    {totalFollowers.toLocaleString()}
-                  </span>
-                  <span className="text-xs text-slate-600 font-mono tabular-nums">
-                    {accounts.reduce((s, a) => s + a.postsCount, 0)} posts
-                  </span>
-                </div>
-                <div className="mt-2 text-[11px] text-slate-500">
-                  Real-time Graph API follower & media telemetry
-                </div>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
-                <div className="text-xs font-medium text-slate-500">
-                  OAuth Token Health & Expiry
-                </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                    {expiredCount}
-                  </span>
-                  <span
-                    className={`text-xs font-medium ${
-                      expiredCount > 0 ? 'text-amber-700' : 'text-emerald-700'
-                    }`}
-                  >
-                    {expiredCount > 0 ? 'Refresh Needed' : 'All Tokens Valid'}
-                  </span>
-                </div>
-                <div className="mt-2 text-[11px] text-slate-500">
-                  60-day `ig_refresh_token` auto-renewal support
-                </div>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
-                <div className="text-xs font-medium text-slate-500">
-                  Active Graph API Queue Tasks
-                </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                    {activeTaskCount}
-                  </span>
-                  <span className="text-xs text-blue-600 font-mono tabular-nums">
-                    {tasks.filter((t) => t.status === 'completed').length}{' '}
-                    completed
-                  </span>
-                </div>
-                <div className="mt-2 text-[11px] text-slate-500">
-                  Official publishing, comments, DMs & insights
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Active Workspace Tab View */}
-          {activeTab === 'fleet' && (
-            <AccountFleetPanel
-              accounts={accounts}
-              selectedIds={selectedAccountIds}
-              onToggleSelect={(id) =>
-                setSelectedAccountIds((prev) =>
-                  prev.includes(id)
-                    ? prev.filter((item) => item !== id)
-                    : [...prev, id]
-                )
-              }
-              onSelectAll={setSelectedAccountIds}
-              onConnectWithInstagramOAuth={handleConnectWithInstagramOAuth}
-              onConnectWithOfficialToken={handleConnectWithOfficialToken}
-              onRefreshOfficialToken={handleRefreshOfficialToken}
-              onOpenMetaStudio={(section) => {
-                if (section) setMetaStudioSection(section);
-                setActiveTab('meta_studio');
-              }}
-              onInspectSession={(acc) => {
-                setFocusedVaultAccount(acc);
-                setActiveTab('vault');
-              }}
-              onDispatchOperation={async (ids, op, target) => {
-                await handleDispatchOperation(ids, op, target);
-                setActiveTab('queue');
-              }}
-              onSyncProfile={handleSyncOfficialProfile}
-              onUpdateAccount={handleUpdateOfficialAccount}
-              onDeleteAccount={handleDeleteAccount}
-            />
-          )}
-
-          {activeTab === 'meta_studio' && (
-            <MetaApiStudioPanel
-              accounts={accounts}
-              onConnectWithInstagramOAuth={handleConnectWithInstagramOAuth}
-              onConnectWithOfficialToken={handleConnectWithOfficialToken}
-              onLogEvent={appendLog}
-              initialSection={metaStudioSection}
-            />
-          )}
-
-          {activeTab === 'vault' && (
-            <SessionVaultPanel
-              accounts={accounts}
-              focusedAccount={focusedVaultAccount}
-              onSelectAccount={setFocusedVaultAccount}
-              onValidateSession={handleValidateSession}
-              onRefreshOfficialToken={handleRefreshOfficialToken}
-              onReconnectOfficialOAuth={handleConnectWithInstagramOAuth}
-              onImportSessionJson={handleImportSessionJson}
-              onExportSessionJson={handleExportSessionJson}
-              onPurgeSession={handlePurgeSession}
-            />
-          )}
-
-          {activeTab === 'queue' && (
-            <TaskQueuePanel
-              accounts={accounts}
-              tasks={tasks}
-              isWorkerActive={isWorkerActive}
-              onToggleWorker={() => setIsWorkerActive((v) => !v)}
-              onEnqueueTask={handleDispatchOperation}
-              onStepWorkerNow={stepTaskQueueWorker}
-              onRetryFailedTask={handleRetryFailedTask}
-              onDeleteTask={handleDeleteTask}
-            />
-          )}
-
-          {activeTab === 'logs' && (
-            <ActivityLogPanel logs={logs} onClearLogs={handleClearLogs} />
-          )}
-
-          {activeTab === 'architecture' && <PythonArchitecturePanel />}
-        </main>
-
-        {/* Quiet Minimal Footer */}
-        <footer className="bg-white border-t border-slate-200 px-6 py-4 mt-12">
-          <div className="max-w-[1360px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-            <span>
-              InstaPulse — Official Meta Instagram Graph API & OAuth 2.0 Fleet
-              Manager
-            </span>
-            <span>
-              Compliant with Meta Graph API permissions, 24h messaging windows,
-              and platform rate limits
-            </span>
-          </div>
-        </footer>
+          </footer>
+        </div>
       </div>
     </ErrorBoundary>
   );
